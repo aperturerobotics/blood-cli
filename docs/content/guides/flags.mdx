@@ -43,15 +43,15 @@ The package refuses text that does not fit the flag's type.
 
 <Session of="serve" part="invalid" />
 
-Check anything narrower in your handler, and return an `ExitError` when the value
-is one you cannot use.
+Validate narrower constraints in your handler and return an `ExitError` for invalid
+values.
 
 <Example of="serve" part="check_port" />
 
 <Session of="serve" part="check" />
 
-`default_text` changes the default that help prints, which is useful when the real
-one is chosen at run time. Empty text hides it.
+`default_text` overrides the default shown in help, which is useful when the actual
+default is computed at run time. Setting it to `""` hides the default.
 
 ## Parent flags
 

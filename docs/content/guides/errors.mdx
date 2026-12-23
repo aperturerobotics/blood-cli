@@ -10,7 +10,8 @@ message for standard error and an exit code, which is 1 unless you set it.
 
 <Session of="serve" part="check" />
 
-An empty `message` prints nothing, for a program that has already explained itself.
+An empty `message` prints nothing to standard error, which is useful when the
+handler already printed its own output.
 
 A function that can fail in another way needs a `catch` to turn that error into an
 `ExitError`:
@@ -21,8 +22,8 @@ A function that can fail in another way needs a `catch` to turn that error into 
 
 | Code | Meaning |
 | --- | --- |
-| 0 | The action succeeded, or the run printed help or the version. |
-| 1 | An `ExitError` without a code, or a mistake in the App such as a duplicate name. |
+| 0 | The action succeeded, or the run printed help, version, or shell completions. |
+| 1 | An `ExitError` with the default code, or a definition error in the App such as a duplicate name. |
 | 2 | A flag is unknown, missing or has a bad value. |
 | 3 | The command does not exist. |
 
@@ -41,6 +42,6 @@ handler and every hook have finished.
 
 ## Handle a bad command line yourself
 
-`blood_cli.resolve` stops before the action and returns what the command line asks
-for. A bad one is `.Invalid`, with the error as a
-[UsageError](/reference/errors#usageerror) that you can match on.
+`blood_cli.resolve` parses the command line without running any action or hook. A
+bad line returns `.Invalid` with a [UsageError](/reference/errors#usageerror) you
+can match on.

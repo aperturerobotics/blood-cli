@@ -17,14 +17,14 @@ The sessions below assume that `greet` is on your `PATH`.
 
 ## Name the actions
 
-Each thing the program can do is one variant.
+Each operation the program can run is one variant.
 
 <Example of="greet" part="Action" />
 
 ## Describe the command line
 
-The root command greets, so `greet` does something without a subcommand. Below it
-are `add`, `fail` and a `completion` group with two commands of its own.
+The root command runs `Greet` when called with no subcommand. Below it are `add`,
+`fail`, and a `completion` group with `bash` and `fish`.
 
 <Example of="greet" part="build" />
 
@@ -36,8 +36,8 @@ to an error.
 
 ## Do the work
 
-`perform` matches on the action. It reads each flag through the getter for its
-type and returns an `ExitError` when something goes wrong.
+`perform` matches on the action, reads each flag through its typed getter, and fails
+with an `ExitError` when an action cannot complete.
 
 <Example of="greet" part="perform" />
 
@@ -63,8 +63,8 @@ splits each one at commas.
 
 <Session of="greet" part="fail" />
 
-A mistake on the command line never reaches `perform`. A bad flag exits with 2 and
-an unknown command with 3. The first two commands below keep only the first line
+Invalid flags and unknown commands never reach `perform`. A bad flag exits with 2
+and an unknown command with 3. The first two commands below keep only the first line
 of the output, because help follows it.
 
 <Session of="greet" part="errors" />

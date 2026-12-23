@@ -10,9 +10,9 @@ Context. It also counts how often `-v` appears.
 
 <Session of="serve" part="types" />
 
-The [reference](/reference/flags) lists every type and getter. A getter stops the
-program if the flag is not defined or has another type, so a misspelled name shows
-up the first time the code runs. `context.value(name)` returns `.None` instead.
+The [reference](/reference/flags) lists every type and getter. A getter traps if the
+flag is undefined or has another type, so a misspelled name fails the first time the
+code runs. `context.value(name)` returns `.None` instead.
 
 ## Switches
 

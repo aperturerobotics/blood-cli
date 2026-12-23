@@ -5,8 +5,8 @@ description: How this package relates to aperturerobotics/cli and urfave/cli.
 
 This package follows the design of
 [aperturerobotics/cli](https://github.com/aperturerobotics/cli), a Go package
-that began as a fork of urfave/cli v2. Commands, flags, help text and exit codes
-work much the same, and the code around them is Blood.
+that began as a fork of urfave/cli v2. Commands, flags, help text, and exit codes
+follow the same model, using Blood enums and `Result` types instead of Go callbacks.
 
 | In Go | In Blood |
 | --- | --- |
@@ -22,8 +22,8 @@ work much the same, and the code around them is Blood.
 ## What behaves differently
 
 - **An unknown flag name in your code traps.** `c.String("nmae")` returns an empty
-  string in Go. Here `context.string("nmae")` stops the program, and so does a
-  getter of the wrong type.
+  string in Go. Here `context.string("nmae")` traps, and so does calling a getter
+  for the wrong type.
 - **Nothing exits or prints for you.** `main` writes the Report and returns its
   code.
 - **Short switches always combine.** `-abc` means `-a -b -c` without a setting.

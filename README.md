@@ -19,11 +19,11 @@ See the [documentation](https://aperturerobotics.github.io/blood-cli/) for guide
 Add the package:
 
 ```sh
-blood pkg add github:aperturerobotics/blood-cli@<commit>
+blood pkg add github:aperturerobotics/blood-cli@<commit> --name blood_cli
 ```
 
-Both the package name and namespace are `blood_cli`, because Blood's standard library
-already reserves `cli` and defines `cli.Command`.
+Pass `--name blood_cli` so Blood uses `blood_cli` instead of the hyphenated repository name;
+Blood's standard library already reserves `cli` and defines `cli.Command`.
 
 Describe what the program can do as an enum, attach its variants to commands, and handle them in one
 `match`:

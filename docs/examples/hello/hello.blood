@@ -1,6 +1,6 @@
 namespace hello
 
-/// Action is everything the program can do.
+/// Action names each operation the program can run.
 @derive(Copy)
 pub enum Action {
     /// Hello prints a greeting.
@@ -24,19 +24,19 @@ priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdi
     match action { .Hello => say("Hello, ${context.string("name")}!\n")? }
 }
 
-/// say prints text and turns a broken output into an exit status.
+/// say writes text to standard output and turns an I/O error into an ExitError.
 priv fn say(text: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
     try { std.sys.Stdio.write_out(text)? } catch {
         std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
     }
 }
 
-/// main connects the process to the app and returns the exit status.
+/// main runs the app with process arguments and environment and returns the exit code.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     // Parse the command line and run the action it selects.
     let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
 
-    // Write help, version, and errors.
+    // Flush stderr and stdout from the report and return its exit code.
     if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
     if (try say(report.stdout)) is .Err(error) { return error.code }
     report.code

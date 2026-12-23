@@ -3,13 +3,13 @@ title: Shell completion
 description: Complete commands and flags in bash and fish.
 ---
 
-The App writes its own completion scripts. The
-[greet example](/start/greet) has a command for each one:
+`App` generates bash and fish completion scripts. The [greet example](/start/greet)
+prints both:
 
 <Example of="greet" part="build" />
 
-The handler prints `app.bash_completion()` for one and `app.fish_completion()` for
-the other. Hidden commands and flags stay out of both.
+The handler prints `app.bash_completion()` for bash and `app.fish_completion()` for
+fish. Both omit hidden commands and flags.
 
 ## bash
 
