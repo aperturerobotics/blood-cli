@@ -1,0 +1,68 @@
+---
+title: Flags
+description: Define a flag, choose where its value comes from, and refuse bad ones.
+---
+
+A flag is an entry in the `flags` of a command. Its `value` is the default, and
+the variant you pick decides what text the flag accepts. [Flag
+types](/guides/flag-types) shows all of them.
+
+<Example of="serve" part="flags" />
+
+<Session of="serve" part="help" />
+
+A name of one letter takes one dash and a longer name takes two in help. A word in
+backquotes in `usage`, such as `DIR`, names the value.
+
+## Where a value comes from
+
+The first source that has a value wins:
+
+1. The command line.
+2. The first variable in `env_vars` that is set.
+3. `value`, the default.
+
+<Session of="serve" part="sources" />
+
+`context.is_set("token")` reports true for the first two and false for the default.
+`context.source("token")` says which one it was and names the variable.
+
+A variable that is set but empty turns a switch off and makes a string or path
+empty. Every other type ignores it and keeps the default.
+
+## Required flags
+
+A run without a `required` flag prints an error and the command's help. A value
+from the environment satisfies it.
+
+<Session of="serve" part="required" />
+
+## Check a value
+
+The package refuses text that does not fit the flag's type.
+
+<Session of="serve" part="invalid" />
+
+Check anything narrower in your handler, and return an `ExitError` when the value
+is one you cannot use.
+
+<Example of="serve" part="check_port" />
+
+<Session of="serve" part="check" />
+
+`default_text` changes the default that help prints, which is useful when the real
+one is chosen at run time. Empty text hides it.
+
+## Parent flags
+
+A command can read the flags of the commands above it, and the user can type them
+before or after the subcommand. When both define the same name, the word after the
+subcommand sets the subcommand's flag.
+
+<Session of="notes" part="orders" />
+
+## Aliases
+
+`aliases` lists other names. Every name reaches the same value, on the command line
+and in your code. When the user gives a flag twice, the last value wins, except in
+a [list](/guides/flag-types#lists).

@@ -1,0 +1,18 @@
+== run
+$ hello
+Hello, world!
+$ hello --name Ada
+Hello, Ada!
+$ HELLO_NAME=everyone hello
+Hello, everyone!
+== help
+$ hello --help
+NAME:
+   hello - say hello to someone
+
+USAGE:
+   hello [global options]
+
+GLOBAL OPTIONS:
+   --name value, -n value  who to greet (default: "world") [$HELLO_NAME]
+   --help, -h              show help

@@ -1,0 +1,38 @@
+---
+title: Arguments
+description: Read the words on the command line that are not flags.
+---
+
+`context.args()` returns the arguments left after parsing. The package does not
+check how many there are, so check in your handler.
+
+<Example of="copy" part="copy" />
+
+<Session of="copy" />
+
+`args_usage` on the command is the text help prints after the command's name. It
+has no effect on parsing.
+
+| Call | Result |
+| --- | --- |
+| `context.args().first()` | The first argument, or `.None`. |
+| `context.args().get_view(1)` | The second argument, or `.None`. |
+| `context.args().tail()` | Every argument after the first. |
+| `context.args().view_of()` | All of them. |
+| `context.args().len()` | How many there are. |
+
+## Flags among the arguments
+
+A command without subcommands accepts flags before, between and after its
+arguments. In the first run above, `--force` comes last and still sets the flag.
+
+A command with subcommands stops at its first argument, because that argument
+names the subcommand. The subcommand then parses the rest of the line.
+
+## Arguments that start with a dash
+
+Everything after `--` is an argument. In the second run above, `-draft.txt` is a
+file name. A single `-` is always an argument.
+
+If a command passes its whole line to another program, set `skip_flag_parsing` on
+it. The command then treats every word as an argument, `--help` included.

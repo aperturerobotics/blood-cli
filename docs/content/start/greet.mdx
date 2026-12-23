@@ -1,0 +1,70 @@
+---
+title: The greet example
+description: A walk through the program in examples/greet, from its enum to its exit codes.
+---
+
+The repository has a complete program in
+[examples/greet](https://github.com/aperturerobotics/blood-cli/tree/master/examples/greet).
+Build it from a clone:
+
+```sh
+git clone https://github.com/aperturerobotics/blood-cli
+cd blood-cli
+blood build examples/greet -o greet
+```
+
+The sessions below assume that `greet` is on your `PATH`.
+
+## Name the actions
+
+Each thing the program can do is one variant.
+
+<Example of="greet" part="Action" />
+
+## Describe the command line
+
+The root command greets, so `greet` does something without a subcommand. Below it
+are `add`, `fail` and a `completion` group with two commands of its own.
+
+<Example of="greet" part="build" />
+
+Three settings apply to the whole App. `version` turns on `--version`,
+`completion` answers requests from the shell, and `suggest` adds the nearest name
+to an error.
+
+<Session of="greet" part="help" />
+
+## Do the work
+
+`perform` matches on the action. It reads each flag through the getter for its
+type and returns an `ExitError` when something goes wrong.
+
+<Example of="greet" part="perform" />
+
+The root flags work together and come from the environment too. `-le` is short for
+`-l -e`.
+
+<Session of="greet" />
+
+`add` takes a list of numbers. The flag collects a value each time it appears, and
+splits each one at commas.
+
+<Session of="greet" part="add" />
+
+## Connect the process
+
+`main` passes in the arguments and the environment, then writes what comes back.
+
+<Example of="greet" part="main" />
+
+## See it fail
+
+`fail` exits with the code you ask for.
+
+<Session of="greet" part="fail" />
+
+A mistake on the command line never reaches `perform`. A bad flag exits with 2 and
+an unknown command with 3. The first two commands below keep only the first line
+of the output, because help follows it.
+
+<Session of="greet" part="errors" />

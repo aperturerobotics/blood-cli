@@ -1,0 +1,5 @@
+Package {
+    name: "copy"
+    entry: "copy.main"
+    deps: [Dep { name: "blood_cli", source: .Path { path: "../../.." } }]
+}

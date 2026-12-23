@@ -1,0 +1,61 @@
+namespace deploy
+
+/// Action is everything the program can do, hooks included.
+@derive(Copy)
+pub enum Action {
+    /// Open connects to the environment.
+    Open,
+    /// Check looks for the version to push.
+    Check,
+    /// Push sends the version.
+    Push,
+    /// CleanUp removes what the push left behind.
+    CleanUp,
+    /// Close disconnects from the environment.
+    Close,
+}
+
+/// build describes the command line.
+pub fn build() -> blood_cli.App<Action> {
+    let app: blood_cli.App<Action> = blood_cli.App.new(blood_cli.Command {
+        name: "deploy",
+        flags: [.{ name: "env", value: .String("staging") }],
+        before: .Some(Action.Open),
+        after: .Some(Action.Close),
+    })
+    app.command(.{ name: "push", before: .Some(.Check), action: .Some(.Push), after: .Some(.CleanUp) })
+    app
+}
+
+/// perform runs one action or hook.
+priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    let version = context.args().first() ?? ""
+    match action {
+        .Open => say("open ${context.string("env")}\n")?,
+        .Check => {
+            if version.is_empty() { fail blood_cli.ExitError { message: "push needs a version" } }
+            say("check ${version}\n")?
+        },
+        .Push => say("push ${version}\n")?,
+        .CleanUp => say("clean up\n")?,
+        .Close => say("close ${context.string("env")}\n")?,
+    }
+}
+
+/// say prints text and turns a broken output into an exit status.
+priv fn say(text: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    try { std.sys.Stdio.write_out(text)? } catch {
+        std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
+    }
+}
+
+/// main connects the process to the app and returns the exit status.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    // Parse the command line and run the action it selects.
+    let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
+
+    // Write help, version, and errors.
+    if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
+    if (try say(report.stdout)) is .Err(error) { return error.code }
+    report.code
+}

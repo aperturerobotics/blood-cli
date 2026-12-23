@@ -1,0 +1,34 @@
+---
+title: Coming from the Go package
+description: How this package relates to aperturerobotics/cli and urfave/cli.
+---
+
+This package follows the design of
+[aperturerobotics/cli](https://github.com/aperturerobotics/cli), a Go package
+that began as a fork of urfave/cli v2. Commands, flags, help text and exit codes
+work much the same, and the code around them is Blood.
+
+| In Go | In Blood |
+| --- | --- |
+| `cli.App` with `Commands` | `App.new(root)`, then `app.command` and `app.group` |
+| `Subcommands` | `app.group` with a body that adds them |
+| `Action`, a function | `action`, a value of your own enum |
+| `Before` and `After` | `before` and `after`, values of the same enum |
+| `&cli.StringFlag{}` | A `Flag` whose `value` is `.String(...)` |
+| `c.String("name")` | `context.string("name")` |
+| `cli.Exit(message, code)` | `fail blood_cli.ExitError { code, message }` |
+| `app.Run(os.Args)` | `blood_cli.run(app, args, env)`, which returns a Report |
+
+## What behaves differently
+
+- **An unknown flag name in your code traps.** `c.String("nmae")` returns an empty
+  string in Go. Here `context.string("nmae")` stops the program, and so does a
+  getter of the wrong type.
+- **Nothing exits or prints for you.** `main` writes the Report and returns its
+  code.
+- **Short switches always combine.** `-abc` means `-a -b -c` without a setting.
+
+## What is not here
+
+There are no flags read from files, no timestamp or custom flag types, no
+`Destination`, and no templates for help. Completion covers bash and fish.

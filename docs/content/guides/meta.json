@@ -1,0 +1,13 @@
+{
+  "pages": [
+    "commands",
+    "arguments",
+    "flags",
+    "flag-types",
+    "run-order",
+    "errors",
+    "help",
+    "completion",
+    "testing"
+  ]
+}

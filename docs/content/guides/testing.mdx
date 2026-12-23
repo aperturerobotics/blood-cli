@@ -1,0 +1,28 @@
+---
+title: Testing
+description: Run an App inside a Blood test and check what it does.
+---
+
+The package reads nothing from the process, so a test passes in the arguments and
+the environment. Leave out the program's name.
+
+<Example of="notes" test="a flag of the app can follow the subcommand" />
+
+The handler here checks the action and the Context in place of doing the work.
+`Action` derives `Eq` so that the test can compare it.
+
+## Test an error
+
+Nothing exits the process. The Report has the code and the text.
+
+<Example of="notes" test="an unknown command exits with 3" />
+
+## Stop before the action
+
+`blood_cli.resolve` parses a command line without a handler. It returns `.Run`,
+`.Print` or `.Invalid`.
+
+<Example of="notes" test="resolve stops before the action" />
+
+Any run also checks the App for duplicate names, so one test that calls `run` finds
+them.

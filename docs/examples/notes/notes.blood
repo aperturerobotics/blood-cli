@@ -1,0 +1,88 @@
+namespace notes
+
+/// Action is everything the program can do.
+@derive(Copy, Eq)
+pub enum Action {
+    /// Add writes a note.
+    Add,
+    /// ListBooks prints the names of the books.
+    ListBooks,
+    /// RemoveBook deletes a book.
+    RemoveBook,
+    /// Import reads notes from a file.
+    Import,
+    /// Export writes notes to a file.
+    Export,
+}
+
+/// build describes the command line.
+pub fn build() -> blood_cli.App<Action> {
+    // Start from the root command and its flag.
+    let app: blood_cli.App<Action> = blood_cli.App.new(blood_cli.Command {
+        name: "notes",
+        usage: "keep notes in books",
+        flags: [.{ name: "book", value: .String("inbox"), usage: "book to use" }],
+    })
+    app.suggest = true
+
+    // Add the subcommands.
+    app.command(add_command())
+    add_books(mut app)
+    add_transfer(mut app)
+    app
+}
+
+/// add_command describes "notes add".
+priv fn add_command() -> blood_cli.Command<Action> {
+    .{
+        name: "add",
+        usage: "write a note",
+        args_usage: "TEXT",
+        action: .Some(.Add),
+        flags: [.{ name: "tag", value: .String(""), usage: "label for the note" }],
+    }
+}
+
+/// add_books adds "notes books" and the commands below it.
+priv fn add_books(mut app: blood_cli.App<Action>) {
+    app.group(.{ name: "books", usage: "manage books" }) { books =>
+        books.command(.{ name: "list", aliases: ["ls"], usage: "list the books", action: .Some(.ListBooks) })
+        books.command(.{ name: "remove", aliases: ["rm"], usage: "delete a book", args_usage: "BOOK", action: .Some(.RemoveBook) })
+    }
+}
+
+/// add_transfer adds two commands that share a heading in help.
+priv fn add_transfer(mut app: blood_cli.App<Action>) {
+    app.command(.{ name: "import", usage: "read notes from a file", category: "transfer", action: .Some(.Import) })
+    app.command(.{ name: "export", usage: "write notes to a file", category: "transfer", action: .Some(.Export) })
+}
+
+/// perform runs one action.
+priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    let first = context.args().first() ?? ""
+    match action {
+        .Add => say("${context.string("book")}: ${first} [${context.string("tag")}]\n")?,
+        .ListBooks => say("inbox\nwork\n")?,
+        .RemoveBook => say("removed ${first}\n")?,
+        .Import => say("import ${first}\n")?,
+        .Export => say("export ${first}\n")?,
+    }
+}
+
+/// say prints text and turns a broken output into an exit status.
+priv fn say(text: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    try { std.sys.Stdio.write_out(text)? } catch {
+        std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
+    }
+}
+
+/// main connects the process to the app and returns the exit status.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    // Parse the command line and run the action it selects.
+    let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
+
+    // Write help, version, and errors.
+    if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
+    if (try say(report.stdout)) is .Err(error) { return error.code }
+    report.code
+}

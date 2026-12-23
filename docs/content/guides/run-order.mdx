@@ -1,0 +1,36 @@
+---
+title: Run order
+description: When flags are parsed and hooks run, from the App to the command and back.
+---
+
+Each command can have a `before` and an `after` hook. `before` is the place to open
+what the command needs, and `after` to close it. This figure follows
+`deploy push v2 --env production` through both.
+
+<RunOrder />
+
+A hook is a variant of your enum. Your handler runs it as it runs any action.
+
+<Example of="deploy" part="build" />
+
+<Example of="deploy" part="perform" />
+
+The run parses the flags of every command on the path before it calls the first
+hook. The root's `before` therefore sees `production`, although the user typed the
+flag after the subcommand.
+
+<Session of="deploy" />
+
+A hook looks up flags in its own command and the ones above it. It sees the
+arguments of the command that was selected.
+
+## When a hook fails
+
+An error from `before` skips the hooks further down and the action. `after` still
+runs for each command the run had reached, including the one that failed. It
+must therefore cope with work that never started.
+
+<Session of="deploy" part="fail" />
+
+`after` also runs when the action fails. The Report then has the message of every
+failure and the exit code of the first.

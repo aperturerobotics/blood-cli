@@ -1,0 +1,40 @@
+---
+title: Help and version
+description: Group flags in help, add text to it, and print a version.
+---
+
+Every command answers `--help` and `-h`. A command with subcommands also gets a
+`help` command, so `notes help add` and `notes add --help` both work. The text comes
+from the `name`, `usage`, `args_usage` and `description` fields.
+
+<Session of="notes" part="subhelp" />
+
+## Group the flags
+
+Flags with the same `category` share a heading, after the flags that have none. The
+headings are in alphabetical order, and the flags under each keep the order you
+list them in. Commands work the same way.
+
+<Session of="greet" part="help" />
+
+## Change the text
+
+`usage_text` replaces the generated line under `USAGE`. `app.authors` and
+`app.copyright` add sections to the help of the App.
+
+Set `app.hide_help_command` to drop the `help` command and keep the flag.
+`app.hide_help` drops both.
+
+If you give a flag the short name `h`, yours takes it and the built-in flag keeps
+`--help`. A flag of your own named `help` replaces the built-in one.
+
+`app.help(["add"])` returns the help of a command as text, or `.None` when there is
+no such command.
+
+## Version
+
+An App with a `version` answers `--version` and `-v`.
+
+<Session of="greet" part="version" />
+
+Set `app.hide_version` to remove the flag and the `VERSION` section.

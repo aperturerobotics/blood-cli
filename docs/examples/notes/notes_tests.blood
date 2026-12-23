@@ -1,0 +1,22 @@
+namespace notes
+
+test "a flag of the app can follow the subcommand" {
+    let report = blood_cli.run(build(), ["add", "Buy milk", "--book", "work"], []) { action, context =>
+        assert action == Action.Add
+        assert context.string("book") == "work"
+        assert context.args().first() is .Some("Buy milk")
+        .Ok(())
+    }
+    assert report.code == 0
+}
+
+test "an unknown command exits with 3" {
+    let report = blood_cli.run(build(), ["ad"], []) { _, _ => .Ok(()) }
+    assert report.code == 3
+    assert report.stderr.contains("Did you mean \"add\"?")
+}
+
+test "resolve stops before the action" {
+    let resolution = blood_cli.resolve(build(), ["--help"], [])
+    assert resolution is .Print(_)
+}

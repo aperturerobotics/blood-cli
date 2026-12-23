@@ -1,0 +1,58 @@
+---
+title: Commands
+description: Split a program into subcommands, each with its own flags and help.
+---
+
+An App starts from its root command. `app.command` adds a subcommand to it.
+
+<Example of="notes" part="build" />
+
+Each `blood_cli.Command` has a name, a usage line and an action. This one also has
+a flag.
+
+<Example of="notes" part="add_command" />
+
+The handler receives the action and a Context. It reads this command's flags and
+the flags of every command above it by name.
+
+<Example of="notes" part="perform" />
+
+<Session of="notes" part="hero" />
+
+## Subcommands
+
+`app.group` adds a command and then calls your block to add the commands below
+it. Groups can hold more groups. A name in `aliases` runs the same command.
+
+<Example of="notes" part="add_books" />
+
+<Session of="notes" part="tree" />
+
+A command without an action, such as `books`, prints its help. An unknown word after
+it is an error. If the command has an action too, the word is an argument to it, so
+a misspelled subcommand runs the parent.
+
+Two commands under one parent cannot share a name or an alias. Every run checks
+this first, and exits with 1 and an error that names the duplicate.
+
+## Categories
+
+Commands with the same `category` are listed together in help, after the commands
+that have none. `hidden` leaves one out.
+
+<Example of="notes" part="add_transfer" />
+
+<Session of="notes" part="help" />
+
+## Suggestions
+
+With `app.suggest = true`, the error for an unknown command or flag names the
+closest one that exists.
+
+<Session of="notes" part="suggest" />
+
+## Default command
+
+Set `app.default_command` to the name of a top-level command to run when the user
+names none. Without it, the App runs the root's own action or, if there is none,
+prints help.

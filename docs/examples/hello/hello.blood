@@ -1,0 +1,43 @@
+namespace hello
+
+/// Action is everything the program can do.
+@derive(Copy)
+pub enum Action {
+    /// Hello prints a greeting.
+    Hello,
+}
+
+/// build describes the command line.
+pub fn build() -> blood_cli.App<Action> {
+    blood_cli.App.new(blood_cli.Command {
+        name: "hello",
+        usage: "say hello to someone",
+        action: .Some(Action.Hello),
+        flags: [
+            .{ name: "name", aliases: ["n"], value: .String("world"), usage: "who to greet", env_vars: ["HELLO_NAME"] },
+        ],
+    })
+}
+
+/// perform runs one action.
+priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    match action { .Hello => say("Hello, ${context.string("name")}!\n")? }
+}
+
+/// say prints text and turns a broken output into an exit status.
+priv fn say(text: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    try { std.sys.Stdio.write_out(text)? } catch {
+        std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
+    }
+}
+
+/// main connects the process to the app and returns the exit status.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    // Parse the command line and run the action it selects.
+    let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
+
+    // Write help, version, and errors.
+    if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
+    if (try say(report.stdout)) is .Err(error) { return error.code }
+    report.code
+}

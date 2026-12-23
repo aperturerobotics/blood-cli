@@ -1,0 +1,46 @@
+---
+title: Errors and exit codes
+description: Return an error from an action and choose the code the process exits with.
+---
+
+The handler returns a `Result` whose error is a `blood_cli.ExitError`. It carries a
+message for standard error and an exit code, which is 1 unless you set it.
+
+<Example of="serve" part="check_port" />
+
+<Session of="serve" part="check" />
+
+An empty `message` prints nothing, for a program that has already explained itself.
+
+A function that can fail in another way needs a `catch` to turn that error into an
+`ExitError`:
+
+<Example of="hello" part="say" />
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The action succeeded, or the run printed help or the version. |
+| 1 | An `ExitError` without a code, or a mistake in the App such as a duplicate name. |
+| 2 | A flag is unknown, missing or has a bad value. |
+| 3 | The command does not exist. |
+
+An `ExitError` can use any code from 0 to 255.
+
+## Write the report
+
+`blood_cli.run` collects help, versions and errors in a
+[Report](/reference/run#report). `main` prints them and returns the exit code to
+the system.
+
+<Example of="hello" part="main" />
+
+Output that your handler prints appears at once. The Report's text comes after the
+handler and every hook have finished.
+
+## Handle a bad command line yourself
+
+`blood_cli.resolve` stops before the action and returns what the command line asks
+for. A bad one is `.Invalid`, with the error as a
+[UsageError](/reference/errors#usageerror) that you can match on.

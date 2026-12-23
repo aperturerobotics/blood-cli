@@ -1,0 +1,39 @@
+---
+title: Shell completion
+description: Complete commands and flags in bash and fish.
+---
+
+The App writes its own completion scripts. The
+[greet example](/start/greet) has a command for each one:
+
+<Example of="greet" part="build" />
+
+The handler prints `app.bash_completion()` for one and `app.fish_completion()` for
+the other. Hidden commands and flags stay out of both.
+
+## bash
+
+Load the script from `~/.bashrc`:
+
+```sh
+source <(greet completion bash)
+```
+
+When the user presses Tab, the script runs the program with
+`--generate-bash-completion` as the last word, and the program prints the
+candidates. It answers only when `app.completion` is true.
+
+<Session of="greet" part="complete" />
+
+Such a request never runs an action or a hook.
+
+## fish
+
+The fish script describes the whole program and does not need `app.completion`.
+Write it to the directory where fish looks for completions:
+
+```sh
+greet completion fish > ~/.config/fish/completions/greet.fish
+```
+
+Generate the file again when the commands or flags change.

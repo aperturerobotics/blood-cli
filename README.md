@@ -14,6 +14,8 @@ nested commands, typed flags, generated help, and shell completion.
 
 ## Usage
 
+See the [documentation](https://aperturerobotics.github.io/blood-cli/) for guides and the API reference.
+
 Add the package:
 
 ```sh

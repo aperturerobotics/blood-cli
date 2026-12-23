@@ -1,0 +1,46 @@
+== help
+$ serve --help
+NAME:
+   serve - serve a directory over HTTP
+
+USAGE:
+   serve [global options]
+
+GLOBAL OPTIONS:
+   --root DIR, -r DIR                                       serve files from DIR
+   --token value                                            access token (default: "none") [$SERVE_TOKEN, $TOKEN]
+   --port value, -p value                                   port to listen on (default: 8080)
+   --timeout value                                          limit for one request (default: 30s)
+   --exclude value, -x value [ --exclude value, -x value ]  path to leave out
+   --verbose, -v                                            log more; repeat for detail (default: false)
+   --help, -h                                               show help
+== types
+$ serve -r . --timeout 1m30s -x .git,tmp -x "*.key" -vvv
+root=. token=none
+port=8080 timeout=1m30s
+exclude=[.git, tmp, *.key] verbose=3
+== sources
+$ serve --root .
+root=. token=none
+port=8080 timeout=30s
+exclude=[] verbose=0
+$ TOKEN=from-env serve --root .
+root=. token=from-env
+port=8080 timeout=30s
+exclude=[] verbose=0
+$ TOKEN=from-env serve --root . --token typed
+root=. token=typed
+port=8080 timeout=30s
+exclude=[] verbose=0
+== required
+$ serve 2>&1 | head -n 1
+Incorrect Usage: Required flag "root" not set
+== invalid
+$ serve --root . --port many 2>&1 | head -n 1
+Incorrect Usage: invalid uint64 value "many" for flag --port: parse error
+$ serve --root . --timeout 5 2>&1 | head -n 1
+Incorrect Usage: invalid duration value "5" for flag --timeout: parse error
+== check
+$ serve --root . --port 70000
+port 70000 is outside 1 to 65535
+[exit 2]

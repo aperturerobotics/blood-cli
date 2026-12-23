@@ -1,0 +1,68 @@
+---
+title: Overview
+description: Build command-line programs in Blood with subcommands, generated help, and flags that work after arguments or subcommands.
+full: true
+---
+
+<Hero />
+
+## A complete example
+
+The `notes` program below defines a `--book` flag on the root command and an
+`add` subcommand with its own `--tag` flag. Both command lines in the session set
+the same flags, even when `--book` comes after the subcommand and its argument.
+
+<Pair>
+
+<Example of="notes" part="build" />
+
+<Example of="notes" part="add_command" />
+
+<Example of="notes" part="perform" />
+
+<Session of="notes" part="orders" />
+
+</Pair>
+
+## What the package does
+
+<Topics>
+
+<Topic icon="commands" title="Nested subcommands" subtitle="Commands, aliases, and help categories">
+
+A command can hold more commands, to any depth. Each has its own flags, help and
+hooks. See [Commands](/guides/commands).
+
+</Topic>
+
+<Topic icon="flags" title="Typed flags" subtitle="Command line, environment variables, and defaults">
+
+A flag's default also sets its type, so the package refuses text that does not fit
+before your code runs. See [Flags](/guides/flags).
+
+</Topic>
+
+<Topic icon="typed" title="Actions as an enum" subtitle="One variant for each thing the program does">
+
+Each command names an action of your own type, and one `match` runs them all. The
+compiler points out any you forget. See [Your first app](/start/first-app).
+
+</Topic>
+
+<Topic icon="order" title="Fixed hook order" subtitle="Parse first, then before, action, and after">
+
+The package parses every flag before it runs the first hook, so a hook on the root
+sees the whole command line. See [Run order](/guides/run-order).
+
+</Topic>
+
+<Topic icon="help" title="Generated help and completion" subtitle="Help text, and completion for bash and fish">
+
+Help comes from the names and usage text you define. Both shells complete from the
+same tree. See [Help](/guides/help) and [Shell completion](/guides/completion).
+
+</Topic>
+
+</Topics>
+
+<Foot />

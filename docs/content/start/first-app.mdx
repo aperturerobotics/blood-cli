@@ -1,0 +1,58 @@
+---
+title: Your first app
+description: Install the package, write a program with one flag, and run it.
+---
+
+## Install
+
+You need [Blood](https://github.com/anomalyco/blood) 0.0.19 or later. Start a
+package and add this one to it:
+
+```sh
+blood new hello && cd hello
+blood pkg add github:aperturerobotics/blood-cli@e6e24dceb3fc8a7b06d6e38c93f7c09eba7c55c5 --name blood_cli
+```
+
+The package has no releases yet, so the command names a commit. Use a later one
+from the [history](https://github.com/aperturerobotics/blood-cli/commits/master)
+if you want newer code. `blood pkg add` writes the dependency to `package.blood` and
+pins its contents in `package.lock`.
+
+The package and its namespace are both called `blood_cli`, because `cli` belongs
+to Blood's standard library.
+
+## Write the program
+
+Put this in `hello.blood` and delete the `main.blood` that `blood new` made.
+
+<Example of="hello" />
+
+The program has three parts:
+
+- `Action` lists what the program can do. The type is yours.
+- `build` describes the command line. The root command has a name, one flag and
+  the action to run.
+- `perform` does the work. The package calls it with the action the user chose
+  and a Context that holds the flags and arguments.
+
+The package never prints or exits by itself. `blood_cli.run` returns a
+[Report](/reference/run#report) with the text and the exit code, and `main`
+writes it out.
+
+## Run it
+
+Build it with `blood build . -o hello` and add the directory to your `PATH`. The
+flag has three ways to get a value: the user types it, the environment sets it,
+or the default applies.
+
+<Session of="hello" />
+
+The package also answers `--help`. The text comes from the fields you set.
+
+<Session of="hello" part="help" />
+
+## Where to go next
+
+- [The greet example](/start/greet) is a larger program with subcommands.
+- [Commands](/guides/commands) splits a program into `git`-style subcommands.
+- [Flags](/guides/flags) covers defaults, required flags and checks.

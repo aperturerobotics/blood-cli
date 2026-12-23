@@ -1,0 +1,5 @@
+Package {
+    name: "serve"
+    entry: "serve.main"
+    deps: [Dep { name: "blood_cli", source: .Path { path: "../../.." } }]
+}

@@ -1,0 +1,54 @@
+namespace copy
+
+/// Action is everything the program can do.
+@derive(Copy)
+pub enum Action {
+    /// Copy prints what it would copy.
+    Copy,
+}
+
+/// build describes the command line.
+pub fn build() -> blood_cli.App<Action> {
+    blood_cli.App.new(blood_cli.Command {
+        name: "copy",
+        usage: "copy files into a directory",
+        args_usage: "FILE... DIR",
+        action: .Some(Action.Copy),
+        flags: [.{ name: "force", aliases: ["f"], value: .Bool(false), usage: "overwrite files" }],
+    })
+}
+
+/// perform runs one action.
+priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    match action { .Copy => copy(context)? }
+}
+
+/// copy splits the arguments into files and a directory.
+priv fn copy(context: blood_cli.Context) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    // Check the number of arguments, which the library leaves to the action.
+    let args = context.args().view_of()
+    if args.len() < 2 { fail blood_cli.ExitError { code: 2, message: "copy needs a file and a directory" } }
+
+    // The last argument is the directory.
+    let last = args.len() - 1
+    let files: Vec<str> = [file.clone() for file in args[..last]]
+    say("${std.text.join(files, ", ")} to ${args[last]}, force=${context.bool("force")}\n")?
+}
+
+/// say prints text and turns a broken output into an exit status.
+priv fn say(text: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    try { std.sys.Stdio.write_out(text)? } catch {
+        std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
+    }
+}
+
+/// main connects the process to the app and returns the exit status.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    // Parse the command line and run the action it selects.
+    let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
+
+    // Write help, version, and errors.
+    if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
+    if (try say(report.stdout)) is .Err(error) { return error.code }
+    report.code
+}

@@ -1,0 +1,54 @@
+---
+title: Flag types
+description: Text, numbers, switches, durations, paths and lists.
+---
+
+This program reads five types, each through the getter of the same name on the
+Context. It also counts how often `-v` appears.
+
+<Example of="serve" part="describe" />
+
+<Session of="serve" part="types" />
+
+The [reference](/reference/flags) lists every type and getter. A getter stops the
+program if the flag is not defined or has another type, so a misspelled name shows
+up the first time the code runs. `context.value(name)` returns `.None` instead.
+
+## Switches
+
+A `.Bool` flag takes no value, so the word after it is an argument. To turn one
+off, attach the value: `--verbose=false`.
+
+Letters combine, so `-xvf` means `-x -v -f`. Only the last letter can take a value.
+
+`context.count(name)` returns how many times the user gave a flag, which is how
+`-vvv` can mean more than `-v`.
+
+## Values
+
+Attach a value with `=` or put it in the next word. The next word belongs to the
+flag even when it starts with a dash, so `--offset -3` works.
+
+`.Int64` and `.Uint64` read decimal text, or hexadecimal, octal and binary after
+`0x`, `0o` and `0b`. `.Float64` reads a decimal number.
+
+## Lists
+
+`.StringSlice`, `.Int64Slice` and `.Float64Slice` collect a value each time the flag
+appears, and split each one at commas. The first use replaces the default.
+
+Set `app.slice_separator` to split at something else, or to `""` to keep each value
+whole.
+
+## Durations
+
+`.Duration` accepts numbers with units, such as `250ms`, `1.5s` or `1h30m`. The
+units are `ns`, `us`, `ms`, `s`, `m` and `h`. A number without a unit is refused,
+except `0`.
+
+`blood_cli.parse_duration` and `blood_cli.format_duration` do the same conversions
+in your own code.
+
+## Paths
+
+`.Path` holds text, as `.String` does, and also makes fish offer file names.

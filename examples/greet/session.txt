@@ -1,0 +1,94 @@
+== run
+$ greet
+Hello, World.
+$ greet --name Alice --times 2
+Hello, Alice.
+Hello, Alice.
+$ GREET_NAME=Bob greet -le
+HELLO, BOB!
+== add
+$ greet add -i 1,2 -i 3
+6
+$ greet sum --number 0x10 --number=-6
+10
+$ greet add 2>&1 | head -n 1
+Incorrect Usage: Required flag "number" not set
+== help
+$ greet --help
+NAME:
+   greet - greet people from the command line
+
+USAGE:
+   greet [global options] command [command options]
+
+VERSION:
+   0.1.0
+
+COMMANDS:
+   fail          exit with a status
+   help, h       Shows a list of commands or help for one command
+   math:
+     add, sum    add numbers
+   shell:
+     completion  print a shell completion script
+
+GLOBAL OPTIONS:
+   --name NAME, -n NAME     greet NAME (default: "World") [$GREET_NAME]
+   --times value, -t value  repeat the greeting (default: 1)
+   --help, -h               show help
+   --version, -v            print the version
+   output:
+     --loud, -l             greet in capitals (default: false)
+     --excited, -e          end with an exclamation mark (default: false)
+== addhelp
+$ greet add --help
+NAME:
+   greet add - add numbers
+
+USAGE:
+   greet add [command options]
+
+CATEGORY:
+   math
+
+OPTIONS:
+   --number value, -i value [ --number value, -i value ]  a number to add
+   --help, -h                                             show help
+== version
+$ greet --version
+greet version 0.1.0
+== fail
+$ greet fail --code 7
+failed with status 7
+[exit 7]
+== errors
+$ greet --nam Alice 2>&1 | head -n 1
+Incorrect Usage: flag provided but not defined: --nam. Did you mean "--name"?
+$ greet fail --code many 2>&1 | head -n 1
+Incorrect Usage: invalid uint64 value "many" for flag --code: parse error
+$ greet completion bsh
+No help topic for 'bsh'. Did you mean "bash"?
+[exit 3]
+== complete
+$ greet --generate-bash-completion
+add
+sum
+fail
+completion
+help
+h
+$ greet completion --generate-bash-completion
+bash
+fish
+help
+h
+$ greet --ti --generate-bash-completion
+--times
+== fish
+$ greet completion fish | tail -n 6
+complete -f -c greet -n '__fish_greet_no_subcommand' -a 'completion' -d 'print a shell completion script'
+complete -c greet -n '__fish_seen_subcommand_from completion' -f -l help -s h -d 'show help'
+complete -f -c greet -n '__fish_seen_subcommand_from completion' -a 'bash' -d 'print the bash script'
+complete -c greet -n '__fish_seen_subcommand_from bash' -f -l help -s h -d 'show help'
+complete -f -c greet -n '__fish_seen_subcommand_from completion' -a 'fish' -d 'print the fish script'
+complete -c greet -n '__fish_seen_subcommand_from fish' -f -l help -s h -d 'show help'

@@ -1,0 +1,67 @@
+namespace serve
+
+/// Action is everything the program can do.
+@derive(Copy)
+pub enum Action {
+    /// Serve prints the settings a server would start with.
+    Serve,
+}
+
+/// build describes the command line.
+pub fn build() -> blood_cli.App<Action> {
+    blood_cli.App.new(blood_cli.Command { name: "serve", usage: "serve a directory over HTTP", action: .Some(Action.Serve), flags: flags() })
+}
+
+/// flags lists the options of the program.
+priv fn flags() -> Vec<blood_cli.Flag> {
+    [
+        .{ name: "root", aliases: ["r"], value: .Path(""), usage: "serve files from `DIR`", required: true },
+        .{ name: "token", value: .String("none"), usage: "access token", env_vars: ["SERVE_TOKEN", "TOKEN"] },
+        .{ name: "port", aliases: ["p"], value: .Uint64(8080), usage: "port to listen on" },
+        .{ name: "timeout", value: .Duration(std.time.seconds(30)), usage: "limit for one request" },
+        .{ name: "exclude", aliases: ["x"], value: .StringSlice([]), usage: "path to leave out" },
+        .{ name: "verbose", aliases: ["v"], value: .Bool(false), usage: "log more; repeat for detail" },
+    ]
+}
+
+/// check_port returns the port when it is one a server can listen on.
+priv fn check_port(context: blood_cli.Context) -> u64 fails { blood_cli.ExitError } {
+    let port = context.uint64("port")
+    if port < 1 || port > 65535 { fail blood_cli.ExitError { code: 2, message: "port ${port} is outside 1 to 65535" } }
+    port
+}
+
+/// perform runs one action.
+priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    match action { .Serve => say(describe(context, check_port(context)?))? }
+}
+
+/// describe reads each flag through the getter for its type.
+priv fn describe(context: blood_cli.Context, port: u64) -> str {
+    let timeout = blood_cli.format_duration(context.duration("timeout"))
+    let excluded = std.text.join(context.string_slice("exclude"), ", ")
+    """
+    root=${context.path("root")} token=${context.string("token")}
+    port=${port} timeout=${timeout}
+    exclude=[${excluded}] verbose=${context.count("verbose")}
+
+    """
+}
+
+/// say prints text and turns a broken output into an exit status.
+priv fn say(text: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    try { std.sys.Stdio.write_out(text)? } catch {
+        std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
+    }
+}
+
+/// main connects the process to the app and returns the exit status.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    // Parse the command line and run the action it selects.
+    let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
+
+    // Write help, version, and errors.
+    if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
+    if (try say(report.stdout)) is .Err(error) { return error.code }
+    report.code
+}
