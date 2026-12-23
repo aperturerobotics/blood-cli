@@ -1,6 +1,6 @@
 namespace greet
 
-/// Action is everything the program can do.
+/// Action names each operation the greet CLI can run.
 @derive(Copy)
 pub enum Action {
     /// Greet prints a greeting.
@@ -15,9 +15,9 @@ pub enum Action {
     Fish,
 }
 
-/// build describes the command line.
+/// build constructs the greet App definition.
 pub fn build() -> blood_cli.App<Action> {
-    // Greet from the root command.
+    // Define the root command and global flags.
     let app = blood_cli.App.new(blood_cli.Command {
         name: "greet",
         usage: "greet people from the command line",
@@ -71,19 +71,19 @@ priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdi
     }
 }
 
-/// write prints text and turns a broken output into an exit status.
+/// write writes text to standard output and turns an I/O error into an ExitError.
 priv fn write(text: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
     try { std.sys.Stdio.write_out(text)? } catch {
         std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
     }
 }
 
-/// main connects the process to the app and returns the exit status.
+/// main runs the app with process arguments and environment and returns the exit code.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     // Parse the command line and run the action it selects.
     let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
 
-    // Write help, version, and errors.
+    // Flush stderr and stdout from the report and return its exit code.
     if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
     if (try write(report.stdout)) is .Err(error) { return error.code }
     report.code

@@ -9,13 +9,13 @@ priv enum Step {
     Add,
     /// Raw is the action of the command that skips flag parsing.
     Raw,
-    /// RootBefore runs ahead of every action.
+    /// RootBefore runs before every action.
     RootBefore,
-    /// RootAfter runs behind every action.
+    /// RootAfter runs after every action.
     RootAfter,
-    /// UsersBefore runs ahead of the user actions.
+    /// UsersBefore runs before user subcommand actions.
     UsersBefore,
-    /// UsersAfter runs behind the user actions.
+    /// UsersAfter runs after user subcommand actions.
     UsersAfter,
 }
 

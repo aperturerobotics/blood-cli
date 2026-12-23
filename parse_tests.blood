@@ -41,7 +41,7 @@ priv fn refusal(args: [str], env: [(str, str)]) -> str {
     if resolve(flags_app(), args, env) is .Invalid { error, .. } { error.message() } else { "accepted" }
 }
 
-/// joined writes arguments in a form that is easy to compare.
+/// joined formats positional arguments separated by "|".
 priv fn joined(args: Args) -> str {
     let items: Vec<str> = [item.clone() for item in args.view_of()]
     std.text.join(items, "|")

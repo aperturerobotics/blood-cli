@@ -10,8 +10,7 @@ nested commands, typed flags, generated help, and shell completion.
 - `--flag=value`, `--flag value`, combined switches such as `-ab`, and `--` to end the flags
 - `--help`, `--version`, and exit codes
 - bash and fish completion
-- No dependencies and no capabilities: the package declares `caps: []`, so parsing runs entirely
-  in memory
+- No dependencies and no capabilities. The package declares `caps: []`, so parsing runs in memory.
 
 ## Usage
 
@@ -30,7 +29,7 @@ Describe what the program can do as an enum, attach its variants to commands, an
 ```blood
 namespace hello
 
-/// Action is everything the program can do.
+/// Action names each operation the program can run.
 @derive(Copy)
 pub enum Action { Greet, AddUser }
 
@@ -63,14 +62,14 @@ priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdi
     }
 }
 
-/// say prints a line and turns a broken output into an exit status.
+/// say writes a line to standard output and turns an I/O error into an ExitError.
 priv fn say(line: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
     try { std.sys.Stdio.write_out("${line}\n")? } catch {
         std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
     }
 }
 
-/// main connects the process to the app and returns the exit status.
+/// main runs the app with the process arguments and environment and returns the exit code.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
     if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
@@ -91,13 +90,13 @@ blood build examples/greet -o greet
 ## Flags
 
 A flag's type is the variant of its default `value`. Read it with the matching getter, such as
-`context.int64("count")`. Asking for a name that is not defined, or with the wrong type, is a
-programming error and traps. `context.value(name)` returns an `Option` instead, and
-`context.is_set(name)`, `context.source(name)`, and `context.count(name)` say how a flag was given.
+`context.int64("count")`. Passing an undefined name or calling a getter for the wrong type traps.
+Call `context.value(name)` to get an `Option` instead, and `context.is_set(name)`,
+`context.source(name)`, and `context.count(name)` to inspect how a flag was set.
 
 - The command line wins over the environment, which wins over the default.
-- The first use of a slice flag replaces its default and later uses add to it. One argument may hold
-  several items separated by `slice_separator`.
+- The first use of a slice flag replaces its default, and later uses append to it. One argument may
+  hold several items separated by `slice_separator`.
 - A subcommand also accepts the flags of the commands above it.
 - In a command without subcommands, flags and arguments can come in any order. Otherwise flags come
   before the subcommand's name.
@@ -105,13 +104,13 @@ programming error and traps. `context.value(name)` returns an `Option` instead, 
 ## Hooks and exit codes
 
 `before` and `after` are actions too, and go through the same handler. The `before` hooks run from the
-root command down, and the `after` hooks run back up even when something failed. The program exits
-with the code of the first `ExitError`.
+root command down. The `after` hooks run back up from the last reached command, even when a hook or
+action fails. The program exits with the code of the first `ExitError`.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | success, help, or version |
-| 1 | the default `ExitError`, or a mistake in the app's own definition |
+| 0 | success, help, version, or completion |
+| 1 | the default `ExitError`, or an error in the app's definition |
 | 2 | bad, missing, or unknown flags |
 | 3 | unknown command |
 
@@ -130,7 +129,7 @@ test "greets by name" {
 }
 ```
 
-`blood_cli.resolve` stops before running the action.
+`blood_cli.resolve` parses the command line and returns a `Resolution` without running any action or hook.
 
 ## Shell completion
 

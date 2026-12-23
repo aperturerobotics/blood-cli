@@ -1,6 +1,6 @@
 namespace blood_cli
 
-/// Report is what the program should write and the status it should exit with.
+/// Report holds the output streams and exit code produced by running an app.
 @derive(Eq)
 pub struct Report {
     /// stdout is text for standard output.
@@ -12,8 +12,8 @@ pub struct Report {
 }
 
 /// run resolves a command line and calls `handler` for the selected action and its hooks. The
-/// library itself never touches the process: the caller passes the arguments and environment
-/// in and writes the report out.
+/// library never reads process state or writes to stdio; the caller passes `args` and `env` in
+/// and handles the returned Report.
 pub fn run<A: std.Clone>(app: App<A>, args: [str], env: [(str, str)], handler: (A, Context) -> Result<(), ExitError>) -> Report {
     match resolve(app, args, env) {
         .Run(invocation) => invocation.execute(handler),
@@ -38,12 +38,12 @@ pub fn Invocation.execute<A>(invocation: Invocation<A>, handler: (A, Context) ->
         reached += 1
     }
 
-    // Run the action with the selected command's flags in reach.
+    // Run the selected command's action when all before hooks succeeded.
     if failures.is_empty() {
         if handler(invocation.action, context) is .Err(error) { failures.push(error.clone()) }
     }
 
-    // Unwind the after hooks.
+    // Run the after hooks from the last reached command back to the root.
     while reached > 0 {
         reached -= 1
         context.level = reached
@@ -66,7 +66,7 @@ priv fn report_failures(failures: [ExitError]) -> Report {
 
 /// report_usage formats a usage error, its suggestion, and the command's help.
 priv fn report_usage(error: UsageError, suggestion: Option<str>, help: str) -> Report {
-    // An unknown command is a short answer; a bad flag comes with the full help.
+    // Format the error with any suggestion, appending full help for flag errors.
     let stderr = error.message()
     if suggestion is .Some(name) { stderr.push(". Did you mean ${std.text.fmt_quoted(name)}?") }
     stderr.push("\n")

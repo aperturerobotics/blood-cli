@@ -1,6 +1,6 @@
 namespace blood_cli
 
-/// Resolution is what a command line asks the program to do.
+/// Resolution is the outcome of resolving a command line.
 pub enum Resolution<A> {
     /// Run carries the selected action and its hooks.
     Run(Invocation<A>),
@@ -22,13 +22,13 @@ pub struct Invocation<A> {
     priv context: Context,
 }
 
-/// resolve turns a command line into the work it asks for without running anything.
-/// `args` leaves out the program name and `env` holds the environment as name and value pairs.
+/// resolve parses a command line and returns a Resolution without running any action or hook.
+/// `args` omits the program name and `env` holds name-value pairs.
 pub fn resolve<A: std.Clone>(app: App<A>, args: [str], env: [(str, str)]) -> Resolution<A> {
-    // Refuse an app whose names are ambiguous.
+    // Validate the app definition before parsing arguments.
     if (try check_definition(app)) is .Err(error) { return .Invalid { error, suggestion: .None, help: "" } }
 
-    // Answer a shell's request, even after "--", so completing a command line never runs it.
+    // Handle shell completion requests before parsing, even after "--", so completion never executes commands.
     if app.completion && !args.is_empty() && args[args.len() - 1] == COMPLETION_FLAG {
         return .Print(complete(app, args[..args.len() - 1]))
     }
@@ -59,11 +59,11 @@ priv fn resolve_command<A: std.Clone>(
         }
     }
 
-    // Built-in flags answer right away.
+    // Return help or version immediately when requested.
     if is_requested(context, Role.Help) { return .Print(render_help(app, id)) }
     if is_requested(context, Role.Version) { return .Print("${app.nodes[0].command.name} version ${app.version}\n") }
 
-    // Descend into the subcommand the next argument names.
+    // Dispatch to a matching subcommand, help topic, or default command.
     if is_group {
         if next < args.len() {
             if find_child(app, id, args[next]) is .Some(child) { return resolve_command(app, child, args, next + 1, env, move context) }
@@ -82,7 +82,7 @@ priv fn find_default<A>(app: App<A>, rest: [str]) -> Option<u64> {
     if rest.is_empty() || find_child(app, child, rest[0]).is_some() { .Some(child) } else { .None }
 }
 
-/// resolve_help answers "help" followed by the path of a command below `id`.
+/// resolve_help renders help for the command path in `topics` below `id`.
 priv fn resolve_help<A>(app: App<A>, id: u64, topics: [str]) -> Resolution<A> {
     let at = id
     for topic in topics {
@@ -94,7 +94,7 @@ priv fn resolve_help<A>(app: App<A>, id: u64, topics: [str]) -> Resolution<A> {
 
 /// select_command finishes the flags and prepares the action of command `id`.
 priv fn select_command<A: std.Clone>(app: App<A>, id: u64, env: [(str, str)], move context: Context) -> Resolution<A> {
-    // A command without an action explains itself.
+    // Show help or report an unknown subcommand when the command has no action.
     let .Some(action) = app.nodes[id].command.action.clone() else {
         if !app.nodes[id].children.is_empty() && context.args().first() is .Some(name) {
             let error = UsageError.UnknownCommand(name.to_owned())
@@ -103,7 +103,7 @@ priv fn select_command<A: std.Clone>(app: App<A>, id: u64, env: [(str, str)], mo
         return .Print(render_help(app, id))
     }
 
-    // Every flag on the path is known now, so fill in the environment and check.
+    // Apply environment variables and verify required flags across all active scopes.
     if (try apply_environment(mut context, env, app.slice_separator)) is .Err(error) { return invalid(app, id, error.clone()) }
     if (try check_required(context)) is .Err(error) { return invalid(app, id, error.clone()) }
 
@@ -121,7 +121,7 @@ priv fn invalid<A>(app: App<A>, id: u64, move error: UsageError) -> Resolution<A
 
 /// suggest_name returns the known command or flag closest to the unknown one.
 priv fn suggest_name<A>(app: App<A>, id: u64, error: UsageError) -> Option<str> {
-    // Collect the names the user could have meant.
+    // Collect visible command or flag names that could match the typo.
     let names: Vec<str> = []
     let typed: str = ""
     if error is .UnknownCommand(command) {
@@ -138,7 +138,7 @@ priv fn suggest_name<A>(app: App<A>, id: u64, error: UsageError) -> Option<str> 
         }
     }
 
-    // Keep the nearest one within two edits, as long as something of the name is left.
+    // Pick the closest candidate within two edits, excluding matches as long as the name.
     let best: Option<str> = .None
     let limit: u64 = 3
     for name in names {

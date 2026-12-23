@@ -1,9 +1,9 @@
 namespace blood_cli
 
-/// Command describes one command. `A` is the app's own action type, usually an enum
-/// with a variant for each thing the program can do.
+/// Command defines one command. `A` is the app's action type, typically an enum
+/// with a variant for each operation.
 pub struct Command<A> {
-    /// name selects the command.
+    /// name is the primary name that selects the command.
     pub name: str,
     /// aliases are other names for the command.
     pub aliases: Vec<str> = [],
@@ -21,13 +21,13 @@ pub struct Command<A> {
     pub flags: Vec<Flag> = [],
     /// action runs when the command is selected; a command without one shows its help.
     pub action: Option<A> = .None,
-    /// before runs ahead of the action, starting from the root command.
+    /// before runs before the action, starting from the root command.
     pub before: Option<A> = .None,
-    /// after runs once the action finishes or fails, ending with the root command.
+    /// after runs after the action finishes or fails, unwinding back to the root command.
     pub after: Option<A> = .None,
     /// hidden leaves the command out of help and completion.
     pub hidden: bool = false,
-    /// skip_flag_parsing passes every argument through as a positional one.
+    /// skip_flag_parsing passes every argument through as a positional argument without parsing flags.
     pub skip_flag_parsing: bool = false,
 }
 

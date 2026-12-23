@@ -9,7 +9,7 @@ pub struct ExitError {
     pub message: str = "",
 }
 
-/// ValueFault says why text could not be read as a flag value.
+/// ValueFault describes why text could not be parsed as a flag value.
 @derive(Copy, Eq)
 pub enum ValueFault {
     /// Syntax means the text does not have the expected form.
@@ -33,7 +33,7 @@ pub enum UsageError {
     MissingRequired { flags: Vec<str> },
     /// UnknownCommand names a command that does not exist.
     UnknownCommand { command: str },
-    /// Definition explains a mistake in the app itself, such as a duplicate name.
+    /// Definition describes an error in the app definition, such as a duplicate name.
     Definition { message: str },
 }
 

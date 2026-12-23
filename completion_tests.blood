@@ -18,7 +18,7 @@ priv fn shell_app() -> App<bool> {
     app
 }
 
-/// completions returns the answer to a shell's request as one line.
+/// completions returns the shell completion output for `words` joined with spaces.
 priv fn completions(words: [str]) -> str {
     let args: Vec<str> = [word.clone() for word in words]
     args.push("--generate-bash-completion")

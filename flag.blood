@@ -132,7 +132,7 @@ priv fn parse_uint(text: str) -> u64 fails { ValueFault } {
     let digits: view str = if radix == 10 { text } else { text[2..] }
     if digits.starts_with("+") || digits.starts_with("-") { fail ValueFault.Syntax }
 
-    // Convert the digits.
+    // Parse the digits in the selected radix.
     try { std.num.parse_u64_radix(digits, radix)? } catch {
         std.Malformed { .. } => { fail ValueFault.Syntax },
         std.Overflow {} => { fail ValueFault.Range },
@@ -145,7 +145,7 @@ priv fn parse_int(text: str) -> i64 fails { ValueFault } {
     let negative = text.starts_with("-")
     let magnitude = parse_uint(if negative || text.starts_with("+") { text[1..] } else { text })?
 
-    // The most negative number has no positive counterpart.
+    // Handle i64.MIN separately because its magnitude exceeds i64.MAX.
     let limit: u64 = 9_223_372_036_854_775_808
     if negative && magnitude == limit { return std.i64.MIN }
     if magnitude >= limit { fail ValueFault.Range }

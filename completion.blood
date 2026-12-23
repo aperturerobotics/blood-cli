@@ -26,14 +26,14 @@ priv fn complete<A>(app: App<A>, words: [str]) -> str {
         }
     }
 
-    // A flag that is waiting for its value has nothing to offer.
+    // Return nothing when the previous or current flag expects a value.
     if index > known || is_flag && expects_value(app, id, typed) { return "" }
     if is_flag { complete_flags(app, id, words) } else { complete_commands(app, id) }
 }
 
 /// expects_value reports whether `word` is a flag whose value is the next word.
 priv fn expects_value<A>(app: App<A>, id: u64, word: str) -> bool {
-    // Look in the command, then in the ones above it.
+    // Search the command and its ancestors for a matching flag.
     let name = std.text.trim_matches(word, "-")
     let at = id
     loop {
@@ -71,14 +71,14 @@ priv fn complete_flags<A>(app: App<A>, id: u64, words: [str]) -> str {
     join_lines(names)
 }
 
-/// join_lines ends each item with a newline.
+/// join_lines joins items with a trailing newline after each.
 priv fn join_lines(items: [str]) -> str {
     let out: str = ""
     for item in items { out.push("${item}\n") }
     out
 }
 
-/// bash_completion returns a bash script that completes the app by calling it. The app must set `completion`.
+/// bash_completion returns a bash completion script that invokes the app. Set `app.completion = true` to handle its requests.
 pub fn App.bash_completion<A>(app: App<A>) -> str {
     let name: view str = app.nodes[0].command.name
     let function = "_${shell_identifier(name)}_complete"
@@ -117,7 +117,7 @@ pub fn App.fish_completion<A>(app: App<A>) -> str {
     let lines: Vec<str> = []
     push_fish_command(app, 0, helper, mut commands, mut lines)
 
-    // The helper is true until a subcommand is on the line.
+    // Render the script with a helper that returns 0 until a subcommand appears.
     let names = std.text.join(commands, " ")
     let body = join_lines(lines)
     """
@@ -136,15 +136,15 @@ pub fn App.fish_completion<A>(app: App<A>) -> str {
     """
 }
 
-/// push_fish_command adds the completions offered after command `id`, then those of its subcommands.
+/// push_fish_command appends fish completion lines for command `id` and its subcommands.
 priv fn push_fish_command<A>(app: App<A>, id: u64, condition: str, mut commands: Vec<str>, mut lines: Vec<str>) {
-    // Offer the command's flags.
+    // Append completion lines for this command's visible flags.
     let program: view str = app.nodes[0].command.name
     for parsed in command_flags(app, id) {
         if !parsed.flag.hidden { lines.push("complete -c ${program} -n '${condition}'${fish_flag(parsed.flag)}") }
     }
 
-    // Offer each subcommand and what follows it.
+    // Append completion lines for each visible subcommand and recurse into it.
     for child in app.nodes[id].children {
         let command: view Command<A> = app.nodes[child].command
         if command.hidden { continue }
@@ -157,24 +157,24 @@ priv fn push_fish_command<A>(app: App<A>, id: u64, condition: str, mut commands:
 
 /// fish_flag returns the options of fish's complete command that describe a flag.
 priv fn fish_flag(flag: Flag) -> str {
-    // Only paths complete with file names.
+    // Disable file completion unless the flag takes a path.
     let out: str = if flag.value is .Path(_) { "" } else { " -f" }
     for name in flag.names() { out.push(if flag_prefix(name) == "-" { " -s ${name}" } else { " -l ${name}" }) }
 
-    // Say whether a value follows, and what the flag is for.
+    // Mark flags that require a value and attach the flag description.
     if flag.takes_value() { out.push(" -r") }
     out.push(fish_description(split_placeholder(flag.usage).1))
     out
 }
 
-/// fish_description returns fish's description option with the text quoted, or nothing for empty text.
+/// fish_description returns a quoted fish `-d` option, or an empty string when `text` is empty.
 priv fn fish_description(text: str) -> str {
     if text.is_empty() { return "" }
     let quoted = text.replace("\\", "\\\\").replace("'", "\\'")
     " -d '${quoted}'"
 }
 
-/// shell_identifier replaces what a shell function name cannot hold with underscores.
+/// shell_identifier replaces non-alphanumeric characters in `name` with underscores.
 priv fn shell_identifier(name: str) -> str {
     let out: str = ""
     for letter in name.chars() {

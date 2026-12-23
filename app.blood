@@ -2,7 +2,7 @@ namespace blood_cli
 
 /// Node is a command and its place in the tree.
 priv struct Node<A> {
-    /// command is the definition.
+    /// command is the command definition.
     command: Command<A>,
     /// parent is the index of the command above; the root is its own parent.
     parent: u64,
@@ -14,13 +14,13 @@ priv struct Node<A> {
 pub struct App<A> {
     /// nodes holds the tree by index, with the root first.
     priv nodes: Vec<Node<A>>,
-    /// open is the command that receives the next subcommand.
+    /// open is the index of the command that receives the next subcommand.
     priv open: u64 = 0,
-    /// version turns on the version flag and is what it prints.
+    /// version enables the version flag and sets the string it prints.
     pub version: str = "",
     /// authors are listed in the root help.
     pub authors: Vec<str> = [],
-    /// copyright ends the root help.
+    /// copyright is printed at the end of the root help.
     pub copyright: str = "",
     /// default_command names the top-level command to run when none is given.
     pub default_command: str = "",
@@ -38,7 +38,7 @@ pub struct App<A> {
     pub hide_version: bool = false,
 }
 
-/// new starts an app from its root command, whose name is the program's name.
+/// new creates an App from its root command, whose name is the program name.
 pub fn App.new<A>(move root: Command<A>) -> App<A> { App { nodes: [Node { command: move root, parent: 0 }] } }
 
 /// command adds a subcommand to the root, or to the enclosing group.
@@ -50,7 +50,7 @@ pub fn App.command<A>(mut app: App<A>, move command: Command<A>) {
     app.nodes[parent].children.push(id)
 }
 
-/// group adds a subcommand, then calls `body` to add the subcommand's own children.
+/// group adds a subcommand and calls `body` to add its children.
 pub fn App.group<A>(mut app: App<A>, move command: Command<A>, body: (mut App<A>) -> ()) {
     // Add the command and make it the parent of what the body adds.
     let parent = app.open
@@ -59,11 +59,11 @@ pub fn App.group<A>(mut app: App<A>, move command: Command<A>, body: (mut App<A>
     app.open = id
     body(mut app)
 
-    // Return to the enclosing command.
+    // Restore the previous open command.
     app.open = parent
 }
 
-/// find_child returns the direct subcommand of `parent` with this name.
+/// find_child returns the index of the direct subcommand of `parent` matching `name`.
 priv fn find_child<A>(app: App<A>, parent: u64, name: str) -> Option<u64> {
     for child in app.nodes[parent].children {
         if app.nodes[child].command.has_name(name) { return .Some(child) }
@@ -82,7 +82,7 @@ priv fn command_path<A>(app: App<A>, id: u64) -> str {
     path
 }
 
-/// help_command_names returns the names of the built-in help command that the subcommands leave free.
+/// help_command_names returns the built-in help command names not taken by a subcommand of `id`.
 priv fn help_command_names<A>(app: App<A>, id: u64) -> Vec<str> {
     if app.hide_help || app.hide_help_command || app.nodes[id].children.is_empty() || find_child(app, id, "help").is_some() { return [] }
     if find_child(app, id, "h").is_some() { ["help"] } else { ["help", "h"] }
@@ -90,7 +90,7 @@ priv fn help_command_names<A>(app: App<A>, id: u64) -> Vec<str> {
 
 /// command_flags returns the command's flags followed by the built-in ones.
 priv fn command_flags<A>(app: App<A>, id: u64) -> Vec<ParsedFlag> {
-    // Start from the flags the app defined.
+    // Copy the flags defined on the command.
     let flags: Vec<ParsedFlag> = [ParsedFlag { flag: flag.clone() } for flag in app.nodes[id].command.flags]
 
     // Add help everywhere and version at the root.
@@ -99,9 +99,9 @@ priv fn command_flags<A>(app: App<A>, id: u64) -> Vec<ParsedFlag> {
     flags
 }
 
-/// add_builtin adds a built-in switch under whichever of its names the app left free.
+/// add_builtin appends a built-in switch if its main name is not already defined, keeping `alias` only if unused.
 priv fn add_builtin(mut flags: Vec<ParsedFlag>, name: str, alias: str, usage: str, role: Role) {
-    // The app's own flag replaces the built-in one.
+    // Skip the built-in flag when the command already defines its name.
     if flags.any({ parsed => parsed.flag.has_name(name) }) { return }
     let aliases: Vec<str> = if flags.any({ parsed => parsed.flag.has_name(alias) }) { [] } else { [alias.clone()] }
 
@@ -113,7 +113,7 @@ priv fn add_builtin(mut flags: Vec<ParsedFlag>, name: str, alias: str, usage: st
 /// check_definition fails when two sibling commands or two flags of one command share a
 /// name, or when the default command does not exist.
 priv fn check_definition<A>(app: App<A>) fails { UsageError } {
-    // Look for repeated names under each command.
+    // Check each command for duplicate subcommand or flag names.
     for node in app.nodes {
         let commands: Set<str> = Set.new()
         for child in node.children {
@@ -126,7 +126,7 @@ priv fn check_definition<A>(app: App<A>) fails { UsageError } {
         }
     }
 
-    // The default command must be one of the root's subcommands.
+    // Verify that default_command names a subcommand of the root.
     if !app.default_command.is_empty() && find_child(app, 0, app.default_command).is_none() {
         fail .Definition("default command [${app.default_command}] is not defined")
     }
