@@ -1,4 +1,4 @@
 Package {
-    name: "cli"
+    name: "blood_cli"
     caps: []
 }

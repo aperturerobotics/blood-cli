@@ -17,11 +17,11 @@ nested commands, typed flags, generated help, and shell completion.
 Add the package:
 
 ```sh
-blood pkg add github:aperturerobotics/blood-cli@<commit> --name cli
+blood pkg add github:aperturerobotics/blood-cli@<commit>
 ```
 
-The package is named `cli` and its namespace is `blood_cli`, because Blood's standard library
-already defines `cli.Command`.
+Both the package name and namespace are `blood_cli`, because Blood's standard library
+already reserves `cli` and defines `cli.Command`.
 
 Describe what the program can do as an enum, attach its variants to commands, and handle them in one
 `match`:

@@ -1,5 +1,5 @@
 Package {
     name: "greet"
     entry: "greet.main"
-    deps: [Dep { name: "cli", source: .Path { path: "../.." } }]
+    deps: [Dep { name: "blood_cli", source: .Path { path: "../.." } }]
 }
