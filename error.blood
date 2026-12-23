@@ -1,0 +1,72 @@
+namespace blood_cli
+
+/// ExitError ends the program with a status code and a message for standard error.
+@derive(Eq)
+pub struct ExitError {
+    /// code is the process exit status.
+    pub code: u8 = 1,
+    /// message is printed to standard error unless it is empty.
+    pub message: str = "",
+}
+
+/// ValueFault says why text could not be read as a flag value.
+@derive(Copy, Eq)
+pub enum ValueFault {
+    /// Syntax means the text does not have the expected form.
+    Syntax,
+    /// Range means the number does not fit the flag's type.
+    Range,
+}
+
+/// UsageError describes a command line that does not match the app's commands and flags.
+@derive(Eq)
+pub enum UsageError {
+    /// UnknownFlag names a flag that neither the command nor its ancestors define.
+    UnknownFlag { flag: str },
+    /// MalformedFlag holds an argument with dashes but no usable flag name.
+    MalformedFlag { argument: str },
+    /// MissingValue names a flag given without the value it needs.
+    MissingValue { flag: str },
+    /// InvalidValue describes a value the flag's type cannot hold.
+    InvalidValue { flag: str, value: str, type_name: str, source: Source, fault: ValueFault },
+    /// MissingRequired lists the required flags that were not set.
+    MissingRequired { flags: Vec<str> },
+    /// UnknownCommand names a command that does not exist.
+    UnknownCommand { command: str },
+    /// Definition explains a mistake in the app itself, such as a duplicate name.
+    Definition { message: str },
+}
+
+/// message returns the text shown to the user.
+pub fn UsageError.message(error: UsageError) -> str {
+    match error {
+        .UnknownFlag(flag) => "flag provided but not defined: ${flag_prefix(flag)}${flag}",
+        .MalformedFlag(argument) => "bad flag syntax: ${argument}",
+        .MissingValue(flag) => "flag needs an argument: ${flag_prefix(flag)}${flag}",
+        .InvalidValue { flag, value, type_name, source, fault } => {
+            let reason = if fault is .Range { "value out of range" } else { "parse error" }
+            let quoted = std.text.fmt_quoted(value)
+            let name = "${flag_prefix(flag)}${flag}"
+            if source is .Environment(variable) {
+                "could not parse ${quoted} as ${type_name} value from environment variable ${variable} for flag ${name}: ${reason}"
+            } else {
+                "invalid ${type_name} value ${quoted} for flag ${name}: ${reason}"
+            }
+        },
+        .MissingRequired(flags) => {
+            let noun = if flags.len() == 1 { "flag" } else { "flags" }
+            "Required ${noun} ${std.text.fmt_quoted(std.text.join(flags, ", "))} not set"
+        },
+        .UnknownCommand(command) => "No help topic for '${command}'",
+        .Definition(message) => message.clone(),
+    }
+}
+
+/// code returns the exit status: 1 for a mistake in the app, 2 for bad flags, and 3 for an unknown command.
+pub fn UsageError.code(error: UsageError) -> u8 {
+    match error {
+        .Definition(_) => 1,
+        .UnknownCommand(_) => 3,
+        .UnknownFlag(_) | .MalformedFlag(_) | .MissingValue(_) | .InvalidValue { .. } | .MissingRequired(_) => 2,
+    }
+}

@@ -1,0 +1,76 @@
+namespace blood_cli
+
+/// Report is what the program should write and the status it should exit with.
+@derive(Eq)
+pub struct Report {
+    /// stdout is text for standard output.
+    pub stdout: str = "",
+    /// stderr is text for standard error.
+    pub stderr: str = "",
+    /// code is the process exit status.
+    pub code: u8 = 0,
+}
+
+/// run resolves a command line and calls `handler` for the selected action and its hooks. The
+/// library itself never touches the process: the caller passes the arguments and environment
+/// in and writes the report out.
+pub fn run<A: std.Clone>(app: App<A>, args: [str], env: [(str, str)], handler: (A, Context) -> Result<(), ExitError>) -> Report {
+    match resolve(app, args, env) {
+        .Run(invocation) => invocation.execute(handler),
+        .Print(text) => Report { stdout: text.clone() },
+        .Invalid { error, suggestion, help } => report_usage(error, suggestion, help),
+    }
+}
+
+/// execute calls `handler` for the before hooks, the action, and the after hooks. A failed before
+/// hook skips the action. The after hook of every command that was reached still runs. The
+/// report lists every message and exits with the code of the first failure.
+pub fn Invocation.execute<A>(invocation: Invocation<A>, handler: (A, Context) -> Result<(), ExitError>) -> Report {
+    // Run the before hooks from the root down.
+    let context = invocation.context.clone()
+    let failures: Vec<ExitError> = []
+    let reached: u64 = 0
+    while reached < invocation.before.len() && failures.is_empty() {
+        context.level = reached
+        if invocation.before[reached] is .Some(hook) {
+            if handler(hook, context) is .Err(error) { failures.push(error.clone()) }
+        }
+        reached += 1
+    }
+
+    // Run the action with the selected command's flags in reach.
+    if failures.is_empty() {
+        if handler(invocation.action, context) is .Err(error) { failures.push(error.clone()) }
+    }
+
+    // Unwind the after hooks.
+    while reached > 0 {
+        reached -= 1
+        context.level = reached
+        if invocation.after[reached] is .Some(hook) {
+            if handler(hook, context) is .Err(error) { failures.push(error.clone()) }
+        }
+    }
+    report_failures(failures)
+}
+
+/// report_failures joins the messages and keeps the first exit code.
+priv fn report_failures(failures: [ExitError]) -> Report {
+    let report = Report {}
+    if !failures.is_empty() { report.code = failures[0].code }
+    for failure in failures {
+        if !failure.message.is_empty() { report.stderr.push("${failure.message}\n") }
+    }
+    report
+}
+
+/// report_usage formats a usage error, its suggestion, and the command's help.
+priv fn report_usage(error: UsageError, suggestion: Option<str>, help: str) -> Report {
+    // An unknown command is a short answer; a bad flag comes with the full help.
+    let stderr = error.message()
+    if suggestion is .Some(name) { stderr.push(". Did you mean ${std.text.fmt_quoted(name)}?") }
+    stderr.push("\n")
+    let code = error.code()
+    if error is .UnknownCommand(_) | .Definition(_) { return Report { stderr, code } }
+    Report { stderr: "Incorrect Usage: ${stderr}\n${help}", code }
+}

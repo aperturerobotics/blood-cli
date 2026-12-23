@@ -1,0 +1,185 @@
+namespace blood_cli
+
+/// COMPLETION_FLAG is the last argument a shell passes to ask for completions.
+priv const COMPLETION_FLAG: str = "--generate-bash-completion"
+
+/// complete returns the completions for a partial command line, one per line. The last word is
+/// completed when it starts with a dash; otherwise the answer lists subcommands.
+priv fn complete<A>(app: App<A>, words: [str]) -> str {
+    // Leave out the flag being typed while finding the command.
+    let typed: view str = if words.is_empty() { "" } else { words[words.len() - 1] }
+    let is_flag = typed.starts_with("-")
+    let known = if is_flag { words.len() - 1 } else { words.len() }
+
+    // Follow subcommands and step over flags with their values.
+    let id: u64 = 0
+    let index: u64 = 0
+    while index < known {
+        let word: view str = words[index]
+        if word == "--" { return "" }
+        index += 1
+        if word.starts_with("-") {
+            if expects_value(app, id, word) { index += 1 }
+        } else {
+            let .Some(child) = find_child(app, id, word) else { break }
+            id = child
+        }
+    }
+
+    // A flag that is waiting for its value has nothing to offer.
+    if index > known || is_flag && expects_value(app, id, typed) { return "" }
+    if is_flag { complete_flags(app, id, words) } else { complete_commands(app, id) }
+}
+
+/// expects_value reports whether `word` is a flag whose value is the next word.
+priv fn expects_value<A>(app: App<A>, id: u64, word: str) -> bool {
+    // Look in the command, then in the ones above it.
+    let name = std.text.trim_matches(word, "-")
+    let at = id
+    loop {
+        for parsed in command_flags(app, at) {
+            if parsed.flag.has_name(name) { return parsed.flag.takes_value() }
+        }
+        if at == 0 { return false }
+        at = app.nodes[at].parent
+    }
+}
+
+/// complete_commands lists the visible subcommands of command `id`.
+priv fn complete_commands<A>(app: App<A>, id: u64) -> str {
+    let names: Vec<str> = []
+    for child in app.nodes[id].children {
+        if !app.nodes[child].command.hidden { names.append_move(move app.nodes[child].command.names()) }
+    }
+    if !names.is_empty() {
+        for name in help_command_names(app, id) { names.push(name.clone()) }
+    }
+    join_lines(names)
+}
+
+/// complete_flags lists the visible flags that start with the last word and are not already present.
+priv fn complete_flags<A>(app: App<A>, id: u64, words: [str]) -> str {
+    let typed: view str = words[words.len() - 1]
+    let names: Vec<str> = []
+    for parsed in command_flags(app, id) {
+        if parsed.flag.hidden { continue }
+        for name in parsed.flag.names() {
+            let option = "${flag_prefix(name)}${name}"
+            if option.starts_with(typed) && (parsed.flag.is_slice() || !words.any({ word => word == option })) { names.push(option) }
+        }
+    }
+    join_lines(names)
+}
+
+/// join_lines ends each item with a newline.
+priv fn join_lines(items: [str]) -> str {
+    let out: str = ""
+    for item in items { out.push("${item}\n") }
+    out
+}
+
+/// bash_completion returns a bash script that completes the app by calling it. The app must set `completion`.
+pub fn App.bash_completion<A>(app: App<A>) -> str {
+    let name: view str = app.nodes[0].command.name
+    let function = "_${shell_identifier(name)}_complete"
+    """
+    # ${name} bash completion
+
+    ${function}() {
+        local cur words cword opts
+        COMPREPLY=()
+        if declare -F _get_comp_words_by_ref >/dev/null 2>&1; then
+            _get_comp_words_by_ref -n "=:" cur words cword
+        else
+            cur="$${COMP_WORDS[COMP_CWORD]}"
+            words=("$${COMP_WORDS[@]}")
+            cword=$$COMP_CWORD
+        fi
+        local request=("$${words[@]:1:cword-1}")
+        if [[ "$$cur" == -* ]]; then
+            request+=("$$cur")
+        fi
+        opts=$$("$${words[0]/#\\~/$$HOME}" "$${request[@]}" ${COMPLETION_FLAG} 2>/dev/null)
+        COMPREPLY=($$(compgen -W "$$opts" -- "$$cur"))
+    }
+
+    complete -o bashdefault -o default -F ${function} ${name}
+
+    """
+}
+
+/// fish_completion returns a fish script that completes the app's visible commands and flags.
+pub fn App.fish_completion<A>(app: App<A>) -> str {
+    // Collect the commands first, because the helper needs every name.
+    let name: view str = app.nodes[0].command.name
+    let helper = "__fish_${shell_identifier(name)}_no_subcommand"
+    let commands: Vec<str> = []
+    let lines: Vec<str> = []
+    push_fish_command(app, 0, helper, mut commands, mut lines)
+
+    // The helper is true until a subcommand is on the line.
+    let names = std.text.join(commands, " ")
+    let body = join_lines(lines)
+    """
+    # ${name} fish shell completion
+
+    function ${helper} --description 'Test if there has been any subcommand yet'
+        for i in (commandline -opc)
+            if contains -- $$i ${names}
+                return 1
+            end
+        end
+        return 0
+    end
+
+    ${body}
+    """
+}
+
+/// push_fish_command adds the completions offered after command `id`, then those of its subcommands.
+priv fn push_fish_command<A>(app: App<A>, id: u64, condition: str, mut commands: Vec<str>, mut lines: Vec<str>) {
+    // Offer the command's flags.
+    let program: view str = app.nodes[0].command.name
+    for parsed in command_flags(app, id) {
+        if !parsed.flag.hidden { lines.push("complete -c ${program} -n '${condition}'${fish_flag(parsed.flag)}") }
+    }
+
+    // Offer each subcommand and what follows it.
+    for child in app.nodes[id].children {
+        let command: view Command<A> = app.nodes[child].command
+        if command.hidden { continue }
+        let names = std.text.join(command.names(), " ")
+        lines.push("complete -f -c ${program} -n '${condition}' -a '${names}'${fish_description(command.usage)}")
+        commands.append_move(move command.names())
+        push_fish_command(app, child, "__fish_seen_subcommand_from ${names}", mut commands, mut lines)
+    }
+}
+
+/// fish_flag returns the options of fish's complete command that describe a flag.
+priv fn fish_flag(flag: Flag) -> str {
+    // Only paths complete with file names.
+    let out: str = if flag.value is .Path(_) { "" } else { " -f" }
+    for name in flag.names() { out.push(if flag_prefix(name) == "-" { " -s ${name}" } else { " -l ${name}" }) }
+
+    // Say whether a value follows, and what the flag is for.
+    if flag.takes_value() { out.push(" -r") }
+    out.push(fish_description(split_placeholder(flag.usage).1))
+    out
+}
+
+/// fish_description returns fish's description option with the text quoted, or nothing for empty text.
+priv fn fish_description(text: str) -> str {
+    if text.is_empty() { return "" }
+    let quoted = text.replace("\\", "\\\\").replace("'", "\\'")
+    " -d '${quoted}'"
+}
+
+/// shell_identifier replaces what a shell function name cannot hold with underscores.
+priv fn shell_identifier(name: str) -> str {
+    let out: str = ""
+    for letter in name.chars() {
+        let text = std.text.from_scalar(letter)
+        out.push(if text.len() == 1 && std.text.is_ascii_alnum(text.byte(0)) { text } else { "_" })
+    }
+    out
+}

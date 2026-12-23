@@ -1,0 +1,49 @@
+namespace blood_cli
+
+/// expect_duration checks that `text` parses to `ns` nanoseconds.
+priv fn expect_duration(text: str, ns: i64) needs { std.r#test.Asserts } {
+    let parsed = try { parse_duration(text)?.ns } catch { ValueFault.Syntax => -1, ValueFault.Range => -2 }
+    std.r#test.assert_eq(text, parsed, ns)
+}
+
+test "parse_duration reads every unit and sums them" {
+    expect_duration("0", 0)
+    expect_duration("-0", 0)
+    expect_duration("5ns", 5)
+    expect_duration("5us", 5_000)
+    expect_duration("5µs", 5_000)
+    expect_duration("5ms", 5_000_000)
+    expect_duration("5s", 5_000_000_000)
+    expect_duration("+1h30m", 5_400_000_000_000)
+    expect_duration("-1m1s", -61_000_000_000)
+}
+
+test "parse_duration keeps fractions exact" {
+    expect_duration("1.5s", 1_500_000_000)
+    expect_duration(".5s", 500_000_000)
+    expect_duration("1.h", 3_600_000_000_000)
+    expect_duration("0.000000001s", 1)
+    expect_duration("0.3h", 1_080_000_000_000)
+    expect_duration("0.1234567890123456789012s", 123_456_789)
+}
+
+test "parse_duration refuses bad syntax" {
+    for text in ["", "-", "+", "5", "s", ".s", "1..5s", "1.2.3s", "5x", "1h 5m", "1s5", "abc", "--1s"] { expect_duration(text, -1) }
+}
+
+test "parse_duration refuses what does not fit" {
+    expect_duration("9223372036854775807ns", 9_223_372_036_854_775_807)
+    expect_duration("9223372036854775808ns", -2)
+    expect_duration("99999999999999999999h", -2)
+    expect_duration("2562048h", -2)
+    expect_duration("2562047h47m16.854775808s", -2)
+}
+
+test "format_duration writes the shortest exact form" {
+    let cases: Vec<(i64, str)> = [
+        (0, "0s"), (1, "1ns"), (1_500, "1.5µs"), (250_000_000, "250ms"), (1_500_000_000, "1.5s"),
+        (60_000_000_000, "1m0s"), (5_400_000_000_000, "1h30m0s"), (3_600_000_000_000, "1h0m0s"),
+        (-61_000_000_000, "-1m1s"), (std.i64.MIN, "-2562047h47m16.854775808s"),
+    ]
+    for case in cases { std.r#test.assert_eq_str("format", format_duration(.{ ns: case.0 }), case.1) }
+}

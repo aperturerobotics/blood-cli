@@ -1,0 +1,42 @@
+namespace blood_cli
+
+/// Command describes one command. `A` is the app's own action type, usually an enum
+/// with a variant for each thing the program can do.
+pub struct Command<A> {
+    /// name selects the command.
+    pub name: str,
+    /// aliases are other names for the command.
+    pub aliases: Vec<str> = [],
+    /// usage is the one-line summary.
+    pub usage: str = "",
+    /// usage_text replaces the generated USAGE line.
+    pub usage_text: str = "",
+    /// args_usage describes the positional arguments, such as "FILE...".
+    pub args_usage: str = "",
+    /// description is the longer explanation in the command's own help.
+    pub description: str = "",
+    /// category groups the command in its parent's help.
+    pub category: str = "",
+    /// flags are the command's options; its subcommands accept them too.
+    pub flags: Vec<Flag> = [],
+    /// action runs when the command is selected; a command without one shows its help.
+    pub action: Option<A> = .None,
+    /// before runs ahead of the action, starting from the root command.
+    pub before: Option<A> = .None,
+    /// after runs once the action finishes or fails, ending with the root command.
+    pub after: Option<A> = .None,
+    /// hidden leaves the command out of help and completion.
+    pub hidden: bool = false,
+    /// skip_flag_parsing passes every argument through as a positional one.
+    pub skip_flag_parsing: bool = false,
+}
+
+/// names returns the main name followed by the aliases.
+pub fn Command.names<A>(command: Command<A>) -> Vec<str> {
+    let names: Vec<str> = [command.name.clone()]
+    for alias in command.aliases { names.push(alias.clone()) }
+    names
+}
+
+/// has_name reports whether `name` is the command's name or an alias.
+pub fn Command.has_name<A>(command: Command<A>, name: str) -> bool { command.name == name || command.aliases.contains(name) }

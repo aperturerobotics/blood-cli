@@ -1,0 +1,152 @@
+namespace blood_cli
+
+/// Resolution is what a command line asks the program to do.
+pub enum Resolution<A> {
+    /// Run carries the selected action and its hooks.
+    Run(Invocation<A>),
+    /// Print holds help, version, or completion text for standard output.
+    Print(str),
+    /// Invalid holds a usage error, the closest known name, and the help to show with it.
+    Invalid { error: UsageError, suggestion: Option<str>, help: str },
+}
+
+/// Invocation is an action that is ready to run.
+pub struct Invocation<A> {
+    /// before holds the before hook of each command from the root to the selected one.
+    priv before: Vec<Option<A>>,
+    /// after holds the after hooks in the same order.
+    priv after: Vec<Option<A>>,
+    /// action is the selected command's action.
+    priv action: A,
+    /// context holds the parsed flags and arguments.
+    priv context: Context,
+}
+
+/// resolve turns a command line into the work it asks for without running anything.
+/// `args` leaves out the program name and `env` holds the environment as name and value pairs.
+pub fn resolve<A: std.Clone>(app: App<A>, args: [str], env: [(str, str)]) -> Resolution<A> {
+    // Refuse an app whose names are ambiguous.
+    if (try check_definition(app)) is .Err(error) { return .Invalid { error, suggestion: .None, help: "" } }
+
+    // Answer a shell's request, even after "--", so completing a command line never runs it.
+    if app.completion && !args.is_empty() && args[args.len() - 1] == COMPLETION_FLAG {
+        return .Print(complete(app, args[..args.len() - 1]))
+    }
+
+    // Walk down from the root command.
+    let context = Context {}
+    resolve_command(app, 0, args, 0, env, move context)
+}
+
+/// resolve_command parses the flags of command `id` from `args[start..]`, then descends or selects it.
+priv fn resolve_command<A: std.Clone>(
+    app: App<A>, id: u64, args: [str], start: u64, env: [(str, str)], move context: Context,
+) -> Resolution<A> {
+    // Enter the command and parse its flags.
+    let command: view Command<A> = app.nodes[id].command
+    context.level = context.scopes.len()
+    context.path = command_path(app, id)
+    context.scopes.push(Scope { command: id, flags: command_flags(app, id) })
+    let is_group = !app.nodes[id].children.is_empty()
+    let next = start
+    if command.skip_flag_parsing {
+        if !is_group { push_args(mut context, args[start..]) }
+    } else {
+        let parsed = try parse_flags(mut context, args, start, !is_group, app.slice_separator)
+        match move parsed {
+            .Ok(index) => { next = index },
+            .Err(error) => { return invalid(app, id, move error) },
+        }
+    }
+
+    // Built-in flags answer right away.
+    if is_requested(context, Role.Help) { return .Print(render_help(app, id)) }
+    if is_requested(context, Role.Version) { return .Print("${app.nodes[0].command.name} version ${app.version}\n") }
+
+    // Descend into the subcommand the next argument names.
+    if is_group {
+        if next < args.len() {
+            if find_child(app, id, args[next]) is .Some(child) { return resolve_command(app, child, args, next + 1, env, move context) }
+            if help_command_names(app, id).contains(args[next]) { return resolve_help(app, id, args[next + 1..]) }
+        }
+        if id == 0 && find_default(app, args[next..]) is .Some(child) { return resolve_command(app, child, args, next, env, move context) }
+        push_args(mut context, args[next..])
+    }
+    select_command(app, id, env, move context)
+}
+
+/// find_default returns the default command when `rest` is empty or starts with one of its subcommands.
+priv fn find_default<A>(app: App<A>, rest: [str]) -> Option<u64> {
+    if app.default_command.is_empty() { return .None }
+    let .Some(child) = find_child(app, 0, app.default_command) else { return .None }
+    if rest.is_empty() || find_child(app, child, rest[0]).is_some() { .Some(child) } else { .None }
+}
+
+/// resolve_help answers "help" followed by the path of a command below `id`.
+priv fn resolve_help<A>(app: App<A>, id: u64, topics: [str]) -> Resolution<A> {
+    let at = id
+    for topic in topics {
+        let .Some(child) = find_child(app, at, topic) else { return invalid(app, at, .UnknownCommand(topic.clone())) }
+        at = child
+    }
+    .Print(render_help(app, at))
+}
+
+/// select_command finishes the flags and prepares the action of command `id`.
+priv fn select_command<A: std.Clone>(app: App<A>, id: u64, env: [(str, str)], move context: Context) -> Resolution<A> {
+    // A command without an action explains itself.
+    let .Some(action) = app.nodes[id].command.action.clone() else {
+        if !app.nodes[id].children.is_empty() && context.args().first() is .Some(name) {
+            let error = UsageError.UnknownCommand(name.to_owned())
+            return invalid(app, id, move error)
+        }
+        return .Print(render_help(app, id))
+    }
+
+    // Every flag on the path is known now, so fill in the environment and check.
+    if (try apply_environment(mut context, env, app.slice_separator)) is .Err(error) { return invalid(app, id, error.clone()) }
+    if (try check_required(context)) is .Err(error) { return invalid(app, id, error.clone()) }
+
+    // Collect the hooks from the root down.
+    let before: Vec<Option<A>> = [app.nodes[scope.command].command.before.clone() for scope in context.scopes]
+    let after: Vec<Option<A>> = [app.nodes[scope.command].command.after.clone() for scope in context.scopes]
+    .Run(Invocation { before, after, action, context })
+}
+
+/// invalid pairs a usage error with the help of the command that raised it.
+priv fn invalid<A>(app: App<A>, id: u64, move error: UsageError) -> Resolution<A> {
+    let suggestion: Option<str> = if app.suggest { suggest_name(app, id, error) } else { .None }
+    .Invalid { error, suggestion, help: render_help(app, id) }
+}
+
+/// suggest_name returns the known command or flag closest to the unknown one.
+priv fn suggest_name<A>(app: App<A>, id: u64, error: UsageError) -> Option<str> {
+    // Collect the names the user could have meant.
+    let names: Vec<str> = []
+    let typed: str = ""
+    if error is .UnknownCommand(command) {
+        typed = command.clone()
+        for child in app.nodes[id].children {
+            if !app.nodes[child].command.hidden { names.append_move(move app.nodes[child].command.names()) }
+        }
+    }
+    if error is .UnknownFlag(flag) {
+        typed = "${flag_prefix(flag)}${flag}"
+        for parsed in command_flags(app, id) {
+            if parsed.flag.hidden { continue }
+            for name in parsed.flag.names() { names.push("${flag_prefix(name)}${name}") }
+        }
+    }
+
+    // Keep the nearest one within two edits, as long as something of the name is left.
+    let best: Option<str> = .None
+    let limit: u64 = 3
+    for name in names {
+        let distance = std.text.damerau_levenshtein(typed, name, 2) ?? 3
+        if distance < limit && distance + 1 < name.len() {
+            limit = distance
+            best = .Some(name.clone())
+        }
+    }
+    best
+}

@@ -1,0 +1,203 @@
+namespace blood_cli
+
+/// ParseAction is the action type of the parser tests.
+@derive(Copy)
+priv enum ParseAction {
+    /// Show stands for the only action.
+    Show,
+}
+
+/// flags_app defines a flag of every type on a command without subcommands.
+priv fn flags_app() -> App<ParseAction> {
+    App.new(Command {
+        name: "app", action: .Some(ParseAction.Show),
+        flags: [
+            .{ name: "all", aliases: ["a"], value: .Bool(false), env_vars: ["APP_ALL"] },
+            .{ name: "brief", aliases: ["b"], value: .Bool(true) },
+            .{ name: "name", aliases: ["n"], value: .String("none"), env_vars: ["APP_NAME", "NAME"] },
+            .{ name: "int", aliases: ["i"], value: .Int64(-1), env_vars: ["APP_INT"] },
+            .{ name: "uint", value: .Uint64(1) },
+            .{ name: "float", value: .Float64(0.5) },
+            .{ name: "wait", value: .Duration(std.time.seconds(1)), env_vars: ["APP_WAIT"] },
+            .{ name: "file", value: .Path("") },
+            .{ name: "tag", aliases: ["t"], value: .StringSlice(["x"]), env_vars: ["APP_TAG"] },
+            .{ name: "num", value: .Int64Slice([]) },
+            .{ name: "ratio", value: .Float64Slice([]) },
+        ],
+    })
+}
+
+/// parsed returns the context of a command line that must be valid.
+priv fn parsed(args: [str], env: [(str, str)]) -> Context needs { std.r#test.Asserts } {
+    match resolve(flags_app(), args, env) {
+        .Run(invocation) => invocation.context.clone(),
+        .Print(text) => { std.r#test.fail_msg(text); Context {} },
+        .Invalid { error, .. } => { std.r#test.fail_msg(error.message()); Context {} },
+    }
+}
+
+/// refusal returns the message for a command line that must not parse.
+priv fn refusal(args: [str], env: [(str, str)]) -> str {
+    if resolve(flags_app(), args, env) is .Invalid { error, .. } { error.message() } else { "accepted" }
+}
+
+/// joined writes arguments in a form that is easy to compare.
+priv fn joined(args: Args) -> str {
+    let items: Vec<str> = [item.clone() for item in args.view_of()]
+    std.text.join(items, "|")
+}
+
+test "unset flags keep their defaults" {
+    let context = parsed([], [])
+    assert !context.bool("all")
+    assert context.bool("brief")
+    assert context.string("name") == "none"
+    assert context.int64("int") == -1
+    assert context.uint64("uint") == 1
+    assert context.float64("float") == 0.5
+    assert context.duration("wait").ns == 1_000_000_000
+    assert context.path("file") == ""
+    assert context.string_slice("tag") == ["x"]
+    assert context.int64_slice("num").is_empty()
+    assert context.float64_slice("ratio").is_empty()
+    assert !context.is_set("name")
+}
+
+test "flags parse as every type in both forms" {
+    let context = parsed(
+        ["--name", "Al", "--int=-7", "--uint", "0x10", "--float=2.5", "--wait", "1m", "--file=a/b", "--num=1,-2", "--num", "3", "--ratio", "0.5, 2"], [],
+    )
+    assert context.string("name") == "Al"
+    assert context.int64("int") == -7
+    assert context.uint64("uint") == 16
+    assert context.float64("float") == 2.5
+    assert context.duration("wait").ns == 60_000_000_000
+    assert context.path("file") == "a/b"
+    assert context.int64_slice("num") == [1, -2, 3]
+    assert context.float64_slice("ratio").len() == 2
+}
+
+test "aliases and main names reach the same value" {
+    let context = parsed(["-n", "Al"], [])
+    assert context.string("name") == "Al"
+    assert context.string("n") == "Al"
+    assert context.is_set("n") && context.is_set("name")
+    assert context.source("name") == Source.Argument
+}
+
+test "a single dash accepts a long name" { assert parsed(["-name=Al"], []).string("name") == "Al" }
+
+test "an attached value may be empty or contain an equals sign" {
+    assert parsed(["--name="], []).string("name") == ""
+    assert parsed(["--name=a=b"], []).string("name") == "a=b"
+}
+
+test "a flag consumes the next argument even when it starts with a dash" {
+    assert parsed(["--int", "-3"], []).int64("int") == -3
+    assert parsed(["--name", "--all"], []).string("name") == "--all"
+}
+
+test "bool flags never take the next argument" {
+    let context = parsed(["--all", "false", "--brief=false"], [])
+    assert context.bool("all")
+    assert !context.bool("brief")
+    assert joined(context.args()) == "false"
+}
+
+test "the last use of a scalar wins and uses are counted" {
+    let context = parsed(["-n", "a", "--name", "b", "-a", "-aa"], [])
+    assert context.string("name") == "b"
+    assert context.count("name") == 2
+    assert context.count("all") == 3
+    assert context.count("int") == 0
+}
+
+test "combined short flags set switches and may end with a value" {
+    let context = parsed(["-abn", "Al", "rest"], [])
+    assert context.bool("all") && context.bool("b")
+    assert context.string("name") == "Al"
+    assert joined(context.args()) == "rest"
+    assert parsed(["-ai=4"], []).int64("int") == 4
+}
+
+test "combined short flags are refused when one is unknown or needs a value early" {
+    assert refusal(["-az"], []) == "flag provided but not defined: --az"
+    assert refusal(["-na"], []) == "flag needs an argument: -n"
+    assert refusal(["--ab"], []) == "flag provided but not defined: --ab"
+}
+
+test "slices replace their default and accumulate" {
+    assert parsed(["-t", "a, b", "--tag=c"], []).string_slice("tag") == ["a", "b", "c"]
+    let app = flags_app()
+    app.slice_separator = ""
+    let resolution = resolve(app, ["-t", "a, b"], [])
+    let .Run(invocation) = resolution else { assert false; return }
+    assert invocation.context.string_slice("tag") == ["a, b"]
+}
+
+test "flags mix with arguments until the terminator" {
+    let context = parsed(["one", "-a", "two", "--", "-b", "--", "three"], [])
+    assert context.bool("all")
+    assert joined(context.args()) == "one|two|-b|--|three"
+    assert context.args().len() == 5
+    assert joined(parsed(["-", ""], []).args()) == "-|"
+}
+
+test "args read by position" {
+    let args = parsed(["one", "two"], []).args().clone()
+    assert args.first() is .Some("one")
+    assert args.get_view(1) is .Some("two")
+    assert args.get_view(2) is .None
+    assert args.tail().len() == 1
+    let none = Args {}
+    assert none.is_empty() && none.tail().len() == 0 && none.first() is .None
+}
+
+test "the environment fills in flags the command line leaves out" {
+    let context = parsed(["--int", "5"], [("NAME", "second"), ("APP_INT", "bad"), ("APP_TAG", "p,q"), ("APP_ALL", "1")])
+    assert context.string("name") == "second"
+    assert context.source("name") == Source.Environment("NAME")
+    assert context.int64("int") == 5
+    assert context.string_slice("tag") == ["p", "q"]
+    assert context.bool("all")
+    assert parsed([], [("NAME", "b"), ("APP_NAME", "a")]).string("name") == "a"
+}
+
+test "an empty variable clears switches and text and is ignored by numbers" {
+    let context = parsed([], [("APP_NAME", ""), ("APP_ALL", ""), ("APP_INT", ""), ("APP_WAIT", "")])
+    assert context.string("name") == "" && context.is_set("name")
+    assert !context.bool("all") && context.is_set("all")
+    assert context.int64("int") == -1 && !context.is_set("int")
+    assert !context.is_set("wait")
+}
+
+test "bad values name the flag, the type, and the source" {
+    assert refusal(["--int", "x"], []) == "invalid int64 value \"x\" for flag --int: parse error"
+    assert refusal(["-i=9223372036854775808"], []) == "invalid int64 value \"9223372036854775808\" for flag -i: value out of range"
+    assert refusal(["--uint=-1"], []) == "invalid uint64 value \"-1\" for flag --uint: parse error"
+    assert refusal(["--all=maybe"], []) == "invalid bool value \"maybe\" for flag --all: parse error"
+    assert refusal([], [("APP_WAIT", "5")]) == "could not parse \"5\" as duration value from environment variable APP_WAIT for flag --wait: parse error"
+}
+
+test "malformed and incomplete flags are refused" {
+    assert refusal(["--name"], []) == "flag needs an argument: --name"
+    assert refusal(["--nope=1"], []) == "flag provided but not defined: --nope"
+    assert refusal(["---all"], []) == "bad flag syntax: ---all"
+    assert refusal(["--=x"], []) == "bad flag syntax: --=x"
+}
+
+test "integers cover the whole range" {
+    assert parsed(["-i=-9223372036854775808"], []).int64("int") == std.i64.MIN
+    assert parsed(["-i=-0x10"], []).int64("int") == -16
+    assert parsed(["-i=0b101"], []).int64("int") == 5
+    assert parsed(["--uint=18446744073709551615"], []).uint64("uint") == std.u64.MAX
+    assert refusal(["-i=--5"], []).ends_with("parse error")
+    assert refusal(["-i=0x"], []).ends_with("parse error")
+    assert refusal(["-i=é"], []).ends_with("parse error")
+}
+
+test "looking up an undefined flag is not an error" {
+    let context = parsed([], [])
+    assert context.value("nope") is .None
+    assert !context.is_set("nope") && context.count("nope") == 0
+}

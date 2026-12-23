@@ -1,0 +1,176 @@
+namespace blood_cli
+
+/// Source says where a flag's value came from.
+@derive(Eq)
+pub enum Source {
+    /// Default means the flag was not set.
+    Default,
+    /// Environment names the variable that set the flag.
+    Environment(str),
+    /// Argument means the command line set the flag.
+    Argument,
+}
+
+/// Role separates the flags the library adds from the app's own.
+@derive(Copy, Eq)
+priv enum Role {
+    /// Own is a flag the app defined.
+    Own,
+    /// Help is the built-in help flag.
+    Help,
+    /// Version is the built-in version flag.
+    Version,
+}
+
+/// ParsedFlag is a flag definition whose value is the parsed one.
+priv struct ParsedFlag {
+    /// flag holds the definition and the current value.
+    flag: Flag,
+    /// role says whether the flag is built in.
+    role: Role = Role.Own,
+    /// source is where the current value came from.
+    source: Source = Source.Default,
+    /// count is the number of uses on the command line.
+    count: u64 = 0,
+}
+
+/// Scope holds what the command line gave to one command.
+priv struct Scope {
+    /// command is the command's index in the app.
+    command: u64,
+    /// flags are the command's flags with their values.
+    flags: Vec<ParsedFlag>,
+    /// args are the arguments left after the command's flags.
+    args: Args = Args {},
+}
+
+/// FlagIndex locates a parsed flag.
+@derive(Copy)
+priv struct FlagIndex {
+    /// scope indexes Context.scopes.
+    scope: u64,
+    /// flag indexes Scope.flags.
+    flag: u64,
+}
+
+/// Context carries the parsed flags and arguments to an action or a hook. A flag
+/// is looked up in the running command first, then in each command above it.
+pub struct Context {
+    /// path is the full command name, such as "app users add".
+    priv path: str = "",
+    /// scopes run from the app's root to the selected command.
+    priv scopes: Vec<Scope> = [],
+    /// level is the scope of the running action or hook.
+    priv level: u64 = 0,
+}
+
+/// find_flag locates the nearest flag with this name.
+priv fn find_flag(context: Context, name: str) -> Option<FlagIndex> {
+    let scope = context.level + 1
+    while scope > 0 {
+        scope -= 1
+        let flags: [ParsedFlag] = context.scopes[scope].flags
+        for flag in 0..flags.len() {
+            if flags[flag].flag.has_name(name) { return .Some(FlagIndex { scope, flag }) }
+        }
+    }
+    .None
+}
+
+/// command_path returns the full name of the selected command, such as "app users add".
+pub fn Context.command_path(context: Context) -> view str { context.path }
+
+/// args returns the positional arguments of the selected command, which hooks see too.
+pub fn Context.args(context: Context) -> view Args { context.scopes[context.scopes.len() - 1].args }
+
+/// find_parsed returns the nearest flag with this name.
+priv fn find_parsed(context: Context, name: str) -> Option<view ParsedFlag> {
+    let .Some(at) = find_flag(context, name) else { return .None }
+    context.scopes[at.scope].flags.get_view(at.flag)
+}
+
+/// value returns the flag's value, or none when no flag has this name.
+pub fn Context.value(context: Context, name: str) -> Option<view FlagValue> {
+    let .Some(parsed) = find_parsed(context, name) else { return .None }
+    .Some(parsed.flag.value)
+}
+
+/// source returns where the flag's value came from; an unknown flag has the default source.
+pub fn Context.source(context: Context, name: str) -> Source {
+    if find_parsed(context, name) is .Some(parsed) { parsed.source.clone() } else { Source.Default }
+}
+
+/// is_set reports whether the command line or the environment set the flag.
+pub fn Context.is_set(context: Context, name: str) -> bool { !(context.source(name) is .Default) }
+
+/// count returns how many times the command line gave the flag, as in "-vvv".
+pub fn Context.count(context: Context, name: str) -> u64 {
+    if find_parsed(context, name) is .Some(parsed) { parsed.count } else { 0 }
+}
+
+/// has_type reports whether a flag with this name and type name is defined.
+pub fn Context.has_type(context: Context, name: str, type_name: str) -> bool {
+    if context.value(name) is .Some(value) { value.type_name() == type_name } else { false }
+}
+
+/// bool returns the value of a Bool flag; asking for a flag that is not defined as one traps.
+pub fn Context.bool(context: Context, name: str) -> bool {
+    assert context.has_type(name, "bool")
+    if context.value(name) is .Some(.Bool(value)) { value } else { false }
+}
+
+/// string returns the value of a String flag; asking for a flag that is not defined as one traps.
+pub fn Context.string(context: Context, name: str) -> str {
+    assert context.has_type(name, "string")
+    let .Some(value) = context.value(name) else { return "" }
+    if value is .String(text) { text.clone() } else { "" }
+}
+
+/// int64 returns the value of an Int64 flag; asking for a flag that is not defined as one traps.
+pub fn Context.int64(context: Context, name: str) -> i64 {
+    assert context.has_type(name, "int64")
+    if context.value(name) is .Some(.Int64(value)) { value } else { 0 }
+}
+
+/// uint64 returns the value of a Uint64 flag; asking for a flag that is not defined as one traps.
+pub fn Context.uint64(context: Context, name: str) -> u64 {
+    assert context.has_type(name, "uint64")
+    if context.value(name) is .Some(.Uint64(value)) { value } else { 0 }
+}
+
+/// float64 returns the value of a Float64 flag; asking for a flag that is not defined as one traps.
+pub fn Context.float64(context: Context, name: str) -> f64 {
+    assert context.has_type(name, "float64")
+    if context.value(name) is .Some(.Float64(value)) { value } else { 0.0 }
+}
+
+/// duration returns the value of a Duration flag; asking for a flag that is not defined as one traps.
+pub fn Context.duration(context: Context, name: str) -> std.time.Duration {
+    assert context.has_type(name, "duration")
+    if context.value(name) is .Some(.Duration(value)) { value } else { std.time.Duration { ns: 0 } }
+}
+
+/// path returns the value of a Path flag; asking for a flag that is not defined as one traps.
+pub fn Context.path(context: Context, name: str) -> str {
+    assert context.has_type(name, "path")
+    let .Some(value) = context.value(name) else { return "" }
+    if value is .Path(text) { text.clone() } else { "" }
+}
+
+/// string_slice returns the items of a StringSlice flag; asking for a flag that is not defined as one traps.
+pub fn Context.string_slice(context: Context, name: str) -> Vec<str> {
+    assert context.has_type(name, "string slice")
+    if context.value(name) is .Some(.StringSlice(items)) { items.clone() } else { [] }
+}
+
+/// int64_slice returns the items of an Int64Slice flag; asking for a flag that is not defined as one traps.
+pub fn Context.int64_slice(context: Context, name: str) -> Vec<i64> {
+    assert context.has_type(name, "int64 slice")
+    if context.value(name) is .Some(.Int64Slice(items)) { items.clone() } else { [] }
+}
+
+/// float64_slice returns the items of a Float64Slice flag; asking for a flag that is not defined as one traps.
+pub fn Context.float64_slice(context: Context, name: str) -> Vec<f64> {
+    assert context.has_type(name, "float64 slice")
+    if context.value(name) is .Some(.Float64Slice(items)) { items.clone() } else { [] }
+}

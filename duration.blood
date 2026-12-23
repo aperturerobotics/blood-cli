@@ -1,0 +1,125 @@
+namespace blood_cli
+
+/// MICROSECOND is the number of nanoseconds in a microsecond.
+priv const MICROSECOND: u64 = 1_000
+/// MILLISECOND is the number of nanoseconds in a millisecond.
+priv const MILLISECOND: u64 = 1_000_000
+/// SECOND is the number of nanoseconds in a second.
+priv const SECOND: u64 = 1_000_000_000
+/// MINUTE is the number of nanoseconds in a minute.
+priv const MINUTE: u64 = 60_000_000_000
+/// HOUR is the number of nanoseconds in an hour.
+priv const HOUR: u64 = 3_600_000_000_000
+/// MAX_NANOS is the largest magnitude a duration can hold.
+priv const MAX_NANOS: u64 = 9_223_372_036_854_775_807
+
+/// parse_duration reads text such as "1h30m", "1.5s", "250ms", or "0".
+pub fn parse_duration(text: str) -> std.time.Duration fails { ValueFault } {
+    // Split off the sign; a bare zero needs no unit.
+    let negative = text.starts_with("-")
+    let at: u64 = if negative || text.starts_with("+") { 1 } else { 0 }
+    if at == text.len() { fail ValueFault.Syntax }
+    if text[at..] == "0" { return std.time.Duration { ns: 0 } }
+
+    // Add up the number and unit pairs.
+    let total: u64 = 0
+    while at < text.len() {
+        let end = text.skip_bytes(at) { b => std.text.is_ascii_digit(b) || b == '.' }
+        let unit_end = text.skip_bytes(end) { b => !std.text.is_ascii_digit(b) && b != '.' }
+        let nanos = scale_unit(text[at..end], unit_nanos(text[end..unit_end])?)?
+        if nanos > MAX_NANOS - total { fail ValueFault.Range }
+        total += nanos
+        at = unit_end
+    }
+
+    // Apply the sign.
+    let ns = total.to_i64()
+    std.time.Duration { ns: if negative { -ns } else { ns } }
+}
+
+/// unit_nanos returns the nanoseconds in one of a unit.
+priv fn unit_nanos(unit: str) -> u64 fails { ValueFault } {
+    match unit {
+        "ns" => 1,
+        "us" | "µs" | "μs" => MICROSECOND,
+        "ms" => MILLISECOND,
+        "s" => SECOND,
+        "m" => MINUTE,
+        "h" => HOUR,
+        _ => { fail ValueFault.Syntax },
+    }
+}
+
+/// scale_unit multiplies a decimal number by `unit`, dropping anything below a nanosecond.
+priv fn scale_unit(number: str, unit: u64) -> u64 fails { ValueFault } {
+    // Read the whole part, stopping before it overflows.
+    let whole: u64 = 0
+    let digits: u64 = 0
+    let at: u64 = 0
+    while at < number.len() && number.byte(at) != '.' {
+        let digit = (number.byte(at) - '0').to_u64()
+        if whole > (MAX_NANOS - digit) / 10 { fail ValueFault.Range }
+        whole = whole * 10 + digit
+        digits += 1
+        at += 1
+    }
+    if whole > MAX_NANOS / unit { fail ValueFault.Range }
+
+    // Read the fraction as an integer over a power of ten, ignoring places too small to matter.
+    let fraction: u64 = 0
+    let scale: u64 = 1
+    at += 1
+    while at < number.len() {
+        if number.byte(at) == '.' { fail ValueFault.Syntax }
+        if scale < 1_000_000_000_000_000_000 {
+            fraction = fraction * 10 + (number.byte(at) - '0').to_u64()
+            scale = scale * 10
+        }
+        digits += 1
+        at += 1
+    }
+
+    // A lone point is not a number.
+    if digits == 0 { fail ValueFault.Syntax }
+
+    // Scale through 128 bits; the quotient is below one unit, so it always fits.
+    let share = std.u64.div_rem_wide(std.u64.mul_wide(fraction, unit), scale) ?? (0, 0)
+    let nanos = whole * unit + share.0
+    if nanos > MAX_NANOS { fail ValueFault.Range }
+    nanos
+}
+
+/// format_duration writes a duration the way parse_duration reads it, such as "1h30m0s".
+pub fn format_duration(duration: std.time.Duration) -> str {
+    // Work on the magnitude so the smallest duration cannot overflow.
+    if duration.ns == 0 { return "0s" }
+    let nanos: u64 = if duration.ns < 0 { (-(duration.ns + 1)).to_u64() + 1 } else { duration.ns.to_u64() }
+    let out: str = if duration.ns < 0 { "-" } else { "" }
+
+    // Durations under a second use one smaller unit.
+    if nanos < SECOND {
+        let unit: (u64, str) = if nanos < MICROSECOND { (1, "ns") } else if nanos < MILLISECOND { (MICROSECOND, "µs") } else { (MILLISECOND, "ms") }
+        push_decimal(mut out, nanos, unit.0)
+        out.push(unit.1)
+        return out
+    }
+
+    // Longer ones list hours, minutes, and seconds.
+    if nanos >= HOUR { out.push("${nanos / HOUR}h") }
+    if nanos >= MINUTE { out.push("${nanos % HOUR / MINUTE}m") }
+    push_decimal(mut out, nanos % MINUTE, SECOND)
+    out.push("s")
+    out
+}
+
+/// push_decimal appends `nanos / unit` as an exact decimal without trailing zeros.
+priv fn push_decimal(mut out: str, nanos: u64, unit: u64) {
+    out.push("${nanos / unit}")
+    let rest = nanos % unit
+    if rest > 0 { out.push(".") }
+    while rest > 0 {
+        rest = rest * 10
+        out.push("${rest / unit}")
+        rest = rest % unit
+    }
+}

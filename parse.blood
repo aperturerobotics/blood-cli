@@ -1,0 +1,163 @@
+namespace blood_cli
+
+/// parse_flags reads flags for the innermost command from `args[start..]` and returns the index
+/// where it stopped. An interspersed command collects its positional arguments and reads to
+/// the end; otherwise parsing stops at the first one, which may name a subcommand.
+priv fn parse_flags(mut context: Context, args: [str], start: u64, interspersed: bool, separator: str) -> u64 fails { UsageError } {
+    let index = start
+    while index < args.len() {
+        let argument: view str = args[index]
+        if argument == "--" {
+            if !interspersed { return index + 1 }
+            push_args(mut context, args[index + 1..])
+            return args.len()
+        }
+        if argument.len() > 1 && argument.starts_with("-") {
+            index = parse_flag(mut context, args, index, separator)?
+        } else {
+            if !interspersed { return index }
+            push_args(mut context, args[index..index + 1])
+            index += 1
+        }
+    }
+    index
+}
+
+/// push_args adds positional arguments to the innermost command.
+priv fn push_args(mut context: Context, args: [str]) {
+    let last = context.scopes.len() - 1
+    for argument in args { context.scopes[last].args.items.push(argument.clone()) }
+}
+
+/// parse_flag reads the flag at `index`, with its value, and returns the index after it.
+priv fn parse_flag(mut context: Context, args: [str], index: u64, separator: str) -> u64 fails { UsageError } {
+    // Separate the dashes, the name, and an attached value.
+    let argument: view str = args[index]
+    let long = argument.starts_with("--")
+    let body: view str = if long { argument[2..] } else { argument[1..] }
+    let equals = body.find("=") ?? body.len()
+    let name: str = body[..equals].clone()
+    let attached: Option<str> = if equals < body.len() { .Some(body[equals + 1..].clone()) } else { .None }
+    if name.is_empty() || name.starts_with("-") { fail .MalformedFlag(argument.to_owned()) }
+
+    // An exact name wins, even after a single dash.
+    if find_flag(context, name) is .Some(at) { return set_flag(mut context, at, name, move attached, args, index, separator)? }
+
+    // Otherwise a single dash may combine one-character flags.
+    let letters: Vec<str> = [std.text.from_scalar(letter) for letter in name.chars()]
+    if long || letters.len() < 2 { fail .UnknownFlag(move name) }
+    for letter in letters {
+        if find_flag(context, letter).is_none() { fail .UnknownFlag(move name) }
+    }
+    set_combined(mut context, letters, move attached, args, index, separator)?
+}
+
+/// set_combined sets the flags in an argument such as "-xvf"; only the last may take a value.
+priv fn set_combined(
+    mut context: Context, letters: [str], move attached: Option<str>, args: [str], index: u64, separator: str,
+) -> u64 fails { UsageError } {
+    // Every flag before the last must be a switch.
+    let last = letters.len() - 1
+    for letter in letters[..last] {
+        let .Some(at) = find_flag(context, letter) else { fail .UnknownFlag(letter.clone()) }
+        if context.scopes[at.scope].flags[at.flag].flag.takes_value() { fail .MissingValue(letter.clone()) }
+        set_flag(mut context, at, letter, .None, args, index, separator)?
+    }
+
+    // The last one behaves as if it stood alone.
+    let .Some(at) = find_flag(context, letters[last]) else { fail .UnknownFlag(letters[last].clone()) }
+    set_flag(mut context, at, letters[last], move attached, args, index, separator)?
+}
+
+/// set_flag stores the flag's attached value or the next argument, and returns the index after the flag.
+priv fn set_flag(
+    mut context: Context, at: FlagIndex, name: str, move attached: Option<str>, args: [str], index: u64, separator: str,
+) -> u64 fails { UsageError } {
+    // Find the value; a switch without one is true.
+    let next = index + 1
+    let takes_value = context.scopes[at.scope].flags[at.flag].flag.takes_value()
+    let text: str = match move attached {
+        .Some(value) => value,
+        .None => if !takes_value {
+            "true"
+        } else {
+            if next >= args.len() { fail .MissingValue(name.clone()) }
+            next += 1
+            args[index + 1].clone()
+        },
+    }
+
+    // The first use replaces the default and later ones add to a slice.
+    store_value(mut context, at, name, text, Source.Argument, separator)?
+    context.scopes[at.scope].flags[at.flag].count += 1
+    next
+}
+
+/// store_value parses `text` into the flag and records its source.
+priv fn store_value(
+    mut context: Context, at: FlagIndex, name: str, text: str, move source: Source, separator: str,
+) fails { UsageError } {
+    // Take the current value so a slice can grow in place.
+    let append = context.scopes[at.scope].flags[at.flag].count > 0
+    let type_name = context.scopes[at.scope].flags[at.flag].flag.value.type_name()
+    let current = std.mem.replace(mut context.scopes[at.scope].flags[at.flag].flag.value, FlagValue.Bool(false))
+
+    // Parse the text and explain a failure with the name the user typed.
+    let value = try { read_value(move current, text, append, separator)? } catch {
+        fault => { fail .InvalidValue { flag: name.clone(), value: text.clone(), type_name, source: move source, fault } },
+    }
+    context.scopes[at.scope].flags[at.flag].flag.value = move value
+    context.scopes[at.scope].flags[at.flag].source = move source
+}
+
+/// apply_environment sets the flags that the command line left alone from their environment
+/// variables. Empty text clears a switch or a text flag and is ignored by the other types.
+priv fn apply_environment(mut context: Context, env: [(str, str)], separator: str) fails { UsageError } {
+    for scope in 0..context.scopes.len() {
+        for flag in 0..context.scopes[scope].flags.len() {
+            // Find the first variable that is present.
+            let definition: view Flag = context.scopes[scope].flags[flag].flag
+            if context.scopes[scope].flags[flag].count > 0 { continue }
+            let .Some(entry) = find_variable(env, definition.env_vars) else { continue }
+            let is_switch = !definition.takes_value()
+            let is_text = definition.value is .String(_) | .Path(_)
+            if entry.1.is_empty() && !is_switch && !is_text { continue }
+
+            // Store it under the flag's main name.
+            let name = definition.name.clone()
+            let text: str = if entry.1.is_empty() && is_switch { "false" } else { entry.1.clone() }
+            store_value(mut context, FlagIndex { scope, flag }, name, text, Source.Environment(entry.0.clone()), separator)?
+        }
+    }
+}
+
+/// find_variable returns the first of `names` that is in the environment, with its value.
+priv fn find_variable(env: [(str, str)], names: [str]) -> Option<(str, str)> {
+    for name in names {
+        for entry in env {
+            if entry.0 == name { return .Some((entry.0.clone(), entry.1.clone())) }
+        }
+    }
+    .None
+}
+
+/// check_required fails when a required flag of any command on the path has no value.
+priv fn check_required(context: Context) fails { UsageError } {
+    let missing: Vec<str> = []
+    for scope in context.scopes {
+        for parsed in scope.flags {
+            if parsed.flag.required && parsed.source is .Default { missing.push(parsed.flag.name.clone()) }
+        }
+    }
+    if !missing.is_empty() { fail .MissingRequired(missing) }
+}
+
+/// is_requested reports whether the command line turned on a built-in flag.
+priv fn is_requested(context: Context, role: Role) -> bool {
+    for scope in context.scopes {
+        for parsed in scope.flags {
+            if parsed.role == role && parsed.flag.value is .Bool(true) { return true }
+        }
+    }
+    false
+}

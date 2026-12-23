@@ -1,0 +1,84 @@
+namespace blood_cli
+
+test "root help lists everything in order" {
+    let app: App<bool> = App.new(Command {
+        name: "tool", usage: "does things", args_usage: "FILE...", description: "First line.\n\nSecond line.", action: .Some(true),
+        flags: [
+            .{ name: "output", aliases: ["o"], value: .Path("out.txt"), usage: "write to `FILE`", env_vars: ["OUT", "TOOL_OUT"] },
+            .{ name: "secret", value: .Bool(false), hidden: true },
+            .{ name: "tag", value: .StringSlice(["a", "b"]), usage: "add a tag", category: "Extra" },
+            .{ name: "wait", value: .Duration(std.time.seconds(90)), default_text: .Some("a while") },
+        ],
+    })
+    app.version = "2.0"
+    app.authors = ["Ann <ann@example.com>", "Bo"]
+    app.copyright = "(c) Ann"
+    app.command(.{ name: "zip", usage: "pack files\nquickly", category: "files" })
+    app.command(.{ name: "run", aliases: ["r"], usage: "run it" })
+    app.command(.{ name: "ghost", hidden: true })
+    std.r#test.assert_eq_str("help", app.help([]) ?? "", """
+        NAME:
+           tool - does things
+
+        USAGE:
+           tool [global options] command [command options] FILE...
+
+        VERSION:
+           2.0
+
+        DESCRIPTION:
+           First line.
+
+           Second line.
+
+        AUTHORS:
+           Ann <ann@example.com>
+           Bo
+
+        COMMANDS:
+           run, r   run it
+           help, h  Shows a list of commands or help for one command
+           files:
+             zip    pack files
+                    quickly
+
+        GLOBAL OPTIONS:
+           --output FILE, -o FILE         write to FILE (default: "out.txt") [$$OUT, $$TOOL_OUT]
+           --wait value                   (default: a while)
+           --help, -h                     show help
+           --version, -v                  print the version
+           Extra:
+             --tag value [ --tag value ]  add a tag (default: "a", "b")
+
+        COPYRIGHT:
+           (c) Ann
+
+        """)
+}
+
+test "command help shows its category and only its own flags" {
+    let app: App<bool> = App.new(Command { name: "tool", flags: [.{ name: "root", value: .Bool(false) }] })
+    app.command(.{ name: "go", category: "main", action: .Some(true), flags: [.{ name: "n", value: .Float64(1.5) }] })
+    app.hide_help_command = true
+    std.r#test.assert_eq_str("help", app.help(["go"]) ?? "", """
+        NAME:
+           tool go
+
+        USAGE:
+           tool go [command options]
+
+        CATEGORY:
+           main
+
+        OPTIONS:
+           -n value    (default: 1.5)
+           --help, -h  show help
+
+        """)
+    assert !(app.help([]) ?? "").contains("help, h ")
+}
+
+test "usage text replaces the generated line" {
+    let app: App<bool> = App.new(Command { name: "tool", usage_text: "tool IN OUT", action: .Some(true) })
+    assert (app.help([]) ?? "").contains("USAGE:\n   tool IN OUT\n")
+}

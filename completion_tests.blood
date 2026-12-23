@@ -1,0 +1,82 @@
+namespace blood_cli
+
+/// shell_app has nested commands, hidden names, and flags of several types.
+priv fn shell_app() -> App<bool> {
+    let app = App.new(Command {
+        name: "my-tool", action: .Some(true),
+        flags: [
+            .{ name: "config", aliases: ["c"], value: .Path(""), usage: "the user's `FILE`" },
+            .{ name: "color", value: .Bool(false) },
+            .{ name: "secret", value: .Bool(false), hidden: true },
+        ],
+    })
+    app.completion = true
+    app.group(.{ name: "users", aliases: ["u"], usage: "manage users" }) { users =>
+        users.command(.{ name: "add", action: .Some(true), flags: [.{ name: "tag", value: .StringSlice([]) }] })
+    }
+    app.command(.{ name: "ghost", hidden: true })
+    app
+}
+
+/// completions returns the answer to a shell's request as one line.
+priv fn completions(words: [str]) -> str {
+    let args: Vec<str> = [word.clone() for word in words]
+    args.push("--generate-bash-completion")
+    let report = run(shell_app(), args, []) { _, _ => .Err(ExitError { message: "ran" }) }
+    "${report.stderr}${report.stdout}".trim_end().replace("\n", " ")
+}
+
+test "commands complete at every level" {
+    assert completions([]) == "users u help h"
+    assert completions(["--color", "users"]) == "add help h"
+    assert completions(["--config", "users", "u"]) == "add help h"
+    assert completions(["users", "add"]) == ""
+}
+
+test "flags complete by prefix and leave out what is present" {
+    assert completions(["-"]) == "--config -c --color --help -h"
+    assert completions(["--co"]) == "--config --color"
+    assert completions(["--color", "--co"]) == "--config"
+    assert completions(["users", "add", "--tag", "x", "--t"]) == "--tag"
+}
+
+test "a flag that waits for its value offers nothing" {
+    assert completions(["--config"]) == ""
+    assert completions(["users", "add", "--config"]) == ""
+}
+
+test "completing never runs the program" {
+    assert completions(["users", "add", "--"]) == "--tag --help"
+    assert completions(["--"]) == "--config --color --help"
+    assert completions(["--", "x"]) == ""
+    assert completions(["users", "add", "--", "--t"]) == ""
+}
+
+test "the request is an ordinary flag when completion is off" {
+    let app = shell_app()
+    app.completion = false
+    assert run(app, ["--generate-bash-completion"], []) { _, _ => .Ok(()) }.code == 2
+}
+
+test "the bash script calls the program" {
+    let script = shell_app().bash_completion()
+    assert script.contains("_my_tool_complete() {")
+    assert script.contains("complete -o bashdefault -o default -F _my_tool_complete my-tool\n")
+    assert script.contains("--generate-bash-completion 2>/dev/null")
+}
+
+test "the fish script lists visible commands and flags" {
+    let script = shell_app().fish_completion()
+    for line in [
+        "function __fish_my_tool_no_subcommand --description",
+        "if contains -- $$i users u add\n",
+        "complete -c my-tool -n '__fish_my_tool_no_subcommand' -l config -s c -r -d 'the user\\'s FILE'\n",
+        "complete -c my-tool -n '__fish_my_tool_no_subcommand' -f -l color\n",
+        "complete -f -c my-tool -n '__fish_my_tool_no_subcommand' -a 'users u' -d 'manage users'\n",
+        "complete -f -c my-tool -n '__fish_seen_subcommand_from users u' -a 'add'\n",
+        "complete -c my-tool -n '__fish_seen_subcommand_from add' -f -l tag -r\n",
+    ] {
+        if !script.contains(line) { std.r#test.fail_msg("missing ${line} in ${script}") }
+    }
+    assert !script.contains("ghost") && !script.contains("secret")
+}

@@ -1,0 +1,158 @@
+namespace blood_cli
+
+/// FlagValue is a typed flag value; its variant decides how the flag parses text.
+pub enum FlagValue {
+    /// Bool is a switch that needs no argument.
+    Bool(bool),
+    /// String is any text.
+    String(str),
+    /// Int64 is a signed integer, in decimal or with a 0x, 0o, or 0b prefix.
+    Int64(i64),
+    /// Uint64 is an unsigned integer with the same prefixes.
+    Uint64(u64),
+    /// Float64 is a floating-point number.
+    Float64(f64),
+    /// Duration is a length of time such as "1h30m".
+    Duration(std.time.Duration),
+    /// Path is a file path; shells complete it with file names.
+    Path(str),
+    /// StringSlice collects text from every use of the flag.
+    StringSlice(Vec<str>),
+    /// Int64Slice collects signed integers from every use of the flag.
+    Int64Slice(Vec<i64>),
+    /// Float64Slice collects floating-point numbers from every use of the flag.
+    Float64Slice(Vec<f64>),
+}
+
+/// Flag defines an option of an app or a command.
+pub struct Flag {
+    /// name is the main name, without dashes.
+    pub name: str,
+    /// aliases are other names; a one-character name is given with a single dash.
+    pub aliases: Vec<str> = [],
+    /// value is the default, and its variant is the flag's type.
+    pub value: FlagValue,
+    /// usage describes the flag; a word in backquotes names its value in help.
+    pub usage: str = "",
+    /// category groups the flag in help.
+    pub category: str = "",
+    /// env_vars are read in order when the flag is not on the command line.
+    pub env_vars: Vec<str> = [],
+    /// required makes the command fail unless the flag is set.
+    pub required: bool = false,
+    /// hidden leaves the flag out of help and completion.
+    pub hidden: bool = false,
+    /// default_text replaces the default shown in help; empty text hides it.
+    pub default_text: Option<str> = .None,
+}
+
+/// names returns the main name followed by the aliases.
+pub fn Flag.names(flag: Flag) -> Vec<str> {
+    let names: Vec<str> = [flag.name.clone()]
+    for alias in flag.aliases { names.push(alias.clone()) }
+    names
+}
+
+/// has_name reports whether `name` is the main name or an alias.
+pub fn Flag.has_name(flag: Flag, name: str) -> bool { flag.name == name || flag.aliases.contains(name) }
+
+/// takes_value reports whether the flag needs an argument.
+pub fn Flag.takes_value(flag: Flag) -> bool { !(flag.value is .Bool(_)) }
+
+/// is_slice reports whether repeated uses of the flag accumulate.
+pub fn Flag.is_slice(flag: Flag) -> bool { flag.value is .StringSlice(_) | .Int64Slice(_) | .Float64Slice(_) }
+
+/// type_name returns the name of the value's type for messages.
+pub fn FlagValue.type_name(value: FlagValue) -> str {
+    match value {
+        .Bool(_) => "bool",
+        .String(_) => "string",
+        .Int64(_) => "int64",
+        .Uint64(_) => "uint64",
+        .Float64(_) => "float64",
+        .Duration(_) => "duration",
+        .Path(_) => "path",
+        .StringSlice(_) => "string slice",
+        .Int64Slice(_) => "int64 slice",
+        .Float64Slice(_) => "float64 slice",
+    }
+}
+
+/// flag_prefix returns the dashes that go before a flag name.
+priv fn flag_prefix(name: str) -> str { if name.char_count() == 1 { "-" } else { "--" } }
+
+/// read_value parses `text` as the type of `current`; a slice keeps its items when `append` is set.
+priv fn read_value(move current: FlagValue, text: str, append: bool, separator: str) -> FlagValue fails { ValueFault } {
+    match move current {
+        .Bool(_) => .Bool(parse_bool(text)?),
+        .String(_) => .String(text.clone()),
+        .Path(_) => .Path(text.clone()),
+        .Int64(_) => .Int64(parse_int(text)?),
+        .Uint64(_) => .Uint64(parse_uint(text)?),
+        .Float64(_) => .Float64(parse_float(text)?),
+        .Duration(_) => .Duration(parse_duration(text)?),
+        .StringSlice(items) => {
+            if !append { items.clear() }
+            for part in split_items(text, separator) { items.push(part.clone()) }
+            .StringSlice(items)
+        },
+        .Int64Slice(items) => {
+            if !append { items.clear() }
+            for part in split_items(text, separator) { items.push(parse_int(part)?) }
+            .Int64Slice(items)
+        },
+        .Float64Slice(items) => {
+            if !append { items.clear() }
+            for part in split_items(text, separator) { items.push(parse_float(part)?) }
+            .Float64Slice(items)
+        },
+    }
+}
+
+/// split_items splits a slice argument into trimmed items; an empty separator keeps the text whole.
+priv fn split_items(text: str, separator: str) -> Vec<str> {
+    if separator.is_empty() { return [text.clone()] }
+    [part.trim() for part in text.split(separator)]
+}
+
+/// parse_bool reads the usual spellings of true and false.
+priv fn parse_bool(text: str) -> bool fails { ValueFault } {
+    match text {
+        "1" | "t" | "T" | "true" | "TRUE" | "True" => true,
+        "0" | "f" | "F" | "false" | "FALSE" | "False" => false,
+        _ => { fail ValueFault.Syntax },
+    }
+}
+
+/// parse_uint reads an unsigned integer in decimal or with a 0x, 0o, or 0b prefix.
+priv fn parse_uint(text: str) -> u64 fails { ValueFault } {
+    // Choose the radix; a sign is never part of the digits.
+    let prefix: str = if text.len() > 2 && text.is_char_boundary(2) { std.text.lower(text[..2]) } else { "" }
+    let radix: u8 = match prefix { "0x" => 16, "0o" => 8, "0b" => 2, _ => 10 }
+    let digits: view str = if radix == 10 { text } else { text[2..] }
+    if digits.starts_with("+") || digits.starts_with("-") { fail ValueFault.Syntax }
+
+    // Convert the digits.
+    try { std.num.parse_u64_radix(digits, radix)? } catch {
+        std.Malformed { .. } => { fail ValueFault.Syntax },
+        std.Overflow {} => { fail ValueFault.Range },
+    }
+}
+
+/// parse_int reads a signed integer with the same prefixes as parse_uint.
+priv fn parse_int(text: str) -> i64 fails { ValueFault } {
+    // Read the magnitude after the sign.
+    let negative = text.starts_with("-")
+    let magnitude = parse_uint(if negative || text.starts_with("+") { text[1..] } else { text })?
+
+    // The most negative number has no positive counterpart.
+    let limit: u64 = 9_223_372_036_854_775_808
+    if negative && magnitude == limit { return std.i64.MIN }
+    if magnitude >= limit { fail ValueFault.Range }
+    if negative { -magnitude.to_i64() } else { magnitude.to_i64() }
+}
+
+/// parse_float reads a decimal floating-point number.
+priv fn parse_float(text: str) -> f64 fails { ValueFault } {
+    try { std.num.parse_f64(text)? } catch { std.Malformed { .. } => { fail ValueFault.Syntax } }
+}

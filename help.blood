@@ -1,0 +1,202 @@
+namespace blood_cli
+
+/// Row is one line of a help table.
+priv struct Row {
+    /// label is the left column.
+    label: str,
+    /// text is the right column.
+    text: str,
+}
+
+/// Category is a titled group of commands or flags in help.
+priv struct Category {
+    /// name is the title; rows without a category have an empty one.
+    name: str,
+    /// rows are the members in the order they were defined.
+    rows: Vec<Row> = [],
+}
+
+/// add_row files a row under its category.
+priv fn add_row(mut categories: Vec<Category>, name: str, move row: Row) {
+    for index in 0..categories.len() {
+        if categories[index].name == name {
+            categories[index].rows.push(move row)
+            return
+        }
+    }
+    categories.push(Category { name: name.clone(), rows: [move row] })
+}
+
+/// help returns the help text of the command at `path` below the root, or none when there is no such command.
+pub fn App.help<A>(app: App<A>, path: [str]) -> Option<str> {
+    let id: u64 = 0
+    for name in path {
+        let .Some(child) = find_child(app, id, name) else { return .None }
+        id = child
+    }
+    .Some(render_help(app, id))
+}
+
+/// render_help writes the help text of command `id`.
+priv fn render_help<A>(app: App<A>, id: u64) -> str {
+    // Introduce the command.
+    let command: view Command<A> = app.nodes[id].command
+    let path = command_path(app, id)
+    let summary: str = if command.usage.is_empty() { path.clone() } else { "${path} - ${command.usage}" }
+    let commands = command_categories(app, id)
+    let flags = flag_categories(app, id)
+    let out: str = ""
+    push_section(mut out, "NAME", summary)
+    push_section(mut out, "USAGE", usage_line(command, path, id == 0, !flags.is_empty(), !commands.is_empty()))
+
+    // Describe the program or the command.
+    if id == 0 && !app.hide_version { push_section(mut out, "VERSION", app.version) }
+    if id != 0 { push_section(mut out, "CATEGORY", command.category) }
+    push_section(mut out, "DESCRIPTION", command.description)
+    if id == 0 { push_section(mut out, if app.authors.len() == 1 { "AUTHOR" } else { "AUTHORS" }, std.text.join(app.authors, "\n")) }
+
+    // List what can follow.
+    push_table(mut out, "COMMANDS", commands)
+    push_table(mut out, if id == 0 { "GLOBAL OPTIONS" } else { "OPTIONS" }, flags)
+    if id == 0 { push_section(mut out, "COPYRIGHT", app.copyright) }
+    out
+}
+
+/// usage_line returns the command's own usage text or a generated one.
+priv fn usage_line<A>(command: Command<A>, path: str, is_root: bool, has_flags: bool, has_commands: bool) -> str {
+    // A custom text replaces the whole line.
+    if !command.usage_text.is_empty() { return command.usage_text.clone() }
+
+    // Append each part the command supports.
+    let line = path.clone()
+    if has_flags { line.push(if is_root { " [global options]" } else { " [command options]" }) }
+    if has_commands { line.push(if is_root { " command [command options]" } else { " command" }) }
+    if !command.args_usage.is_empty() { line.push(" ${command.args_usage}") }
+    line
+}
+
+/// command_categories lists the visible subcommands, with the built-in help command among the uncategorized ones.
+priv fn command_categories<A>(app: App<A>, id: u64) -> Vec<Category> {
+    // File each subcommand.
+    let categories: Vec<Category> = []
+    for child in app.nodes[id].children {
+        let command: view Command<A> = app.nodes[child].command
+        if command.hidden { continue }
+        add_row(mut categories, command.category, Row { label: std.text.join(command.names(), ", "), text: command.usage.clone() })
+    }
+
+    // Add help, unless there is nothing visible to get help with.
+    let help = help_command_names(app, id)
+    if !categories.is_empty() && !help.is_empty() {
+        add_row(mut categories, "", Row { label: std.text.join(help, ", "), text: "Shows a list of commands or help for one command" })
+    }
+    sort_categories(mut categories)
+    categories
+}
+
+/// flag_categories lists the command's visible flags, with the built-in ones uncategorized.
+priv fn flag_categories<A>(app: App<A>, id: u64) -> Vec<Category> {
+    let categories: Vec<Category> = []
+    for parsed in command_flags(app, id) {
+        if !parsed.flag.hidden { add_row(mut categories, parsed.flag.category, flag_row(parsed.flag)) }
+    }
+    sort_categories(mut categories)
+    categories
+}
+
+/// sort_categories orders categories by name without regard to case, so the uncategorized rows come first.
+priv fn sort_categories(mut categories: Vec<Category>) {
+    categories.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+}
+
+/// flag_row describes a flag: its names, value placeholder, usage, default, and environment variables.
+priv fn flag_row(flag: Flag) -> Row {
+    // List every name with the placeholder for its value.
+    let usage = split_placeholder(flag.usage)
+    let placeholder: str = if !flag.takes_value() { "" } else if usage.0.is_empty() { " value" } else { " ${usage.0}" }
+    let label = std.text.join(["${flag_prefix(name)}${name}${placeholder}" for name in flag.names()], ", ")
+    if flag.is_slice() { label = "${label} [ ${label} ]" }
+
+    // Follow the usage with the default and the variables.
+    let notes: Vec<str> = []
+    let default = default_text(flag)
+    if !usage.1.is_empty() { notes.push(usage.1.clone()) }
+    if !default.is_empty() { notes.push("(default: ${default})") }
+    if !flag.env_vars.is_empty() { notes.push("[${std.text.join(["$$${name}" for name in flag.env_vars], ", ")}]") }
+    Row { label, text: std.text.join(notes, " ") }
+}
+
+/// split_placeholder returns the word a usage text puts in backquotes and the text without the quotes.
+priv fn split_placeholder(usage: str) -> (str, str) {
+    let parts = std.text.splitn(usage, "`", 3)
+    if parts.len() < 3 { return ("", usage.clone()) }
+    (parts[1].clone(), "${parts[0]}${parts[1]}${parts[2]}")
+}
+
+/// default_text returns the default to show in help, or empty text when there is nothing useful to show.
+priv fn default_text(flag: Flag) -> str {
+    if flag.default_text is .Some(text) { return text.clone() }
+    match flag.value {
+        .Bool(value) => "${value}",
+        .String(value) | .Path(value) => if value.is_empty() { "" } else { std.text.fmt_quoted(value) },
+        .Int64(value) => "${value}",
+        .Uint64(value) => "${value}",
+        .Float64(value) => format_float(value),
+        .Duration(value) => format_duration(value),
+        .StringSlice(items) => std.text.join([std.text.fmt_quoted(item) for item in items], ", "),
+        .Int64Slice(items) => std.text.join(["${item}" for item in items], ", "),
+        .Float64Slice(items) => std.text.join([format_float(item) for item in items], ", "),
+    }
+}
+
+/// format_float writes the shortest text that reads back as the same number.
+priv fn format_float(value: f64) -> str {
+    let out: str = ""
+    std.text.push_f64_shortest_compact(mut out, value)
+    out
+}
+
+/// push_section appends a titled, indented block and skips an empty one.
+priv fn push_section(mut out: str, title: str, body: str) {
+    // Separate sections with a blank line.
+    if body.is_empty() { return }
+    if !out.is_empty() { out.push("\n") }
+    out.push("${title}:\n")
+
+    // Indent the lines that have text.
+    for line in body.lines() { out.push(if line.is_empty() { "\n" } else { "   ${line}\n" }) }
+}
+
+/// push_table appends categories with their right column aligned.
+priv fn push_table(mut out: str, title: str, categories: [Category]) {
+    // Align the whole section on its longest label.
+    if categories.is_empty() { return }
+    let width: u64 = 0
+    for category in categories {
+        for row in category.rows { width = std.num.max(width, row.label.char_count() + row_indent(category).len()) }
+    }
+
+    // Write each category under its name.
+    out.push("\n${title}:\n")
+    for category in categories {
+        if !category.name.is_empty() { out.push("   ${category.name}:\n") }
+        for row in category.rows { push_row(mut out, "${row_indent(category)}${row.label}", row.text, width) }
+    }
+}
+
+/// row_indent returns the indent of a category's rows.
+priv fn row_indent(category: Category) -> str { if category.name.is_empty() { "   " } else { "     " } }
+
+/// push_row appends one aligned row and keeps the later lines of its text in the right column.
+priv fn push_row(mut out: str, label: str, text: str, width: u64) {
+    // A row without text ends at its label.
+    out.push(label)
+    let gap = width - label.char_count() + 2
+    for line in text.lines() {
+        out.push(" ".repeat(gap))
+        out.push(line)
+        out.push("\n")
+        gap = width + 2
+    }
+    if text.is_empty() { out.push("\n") }
+}

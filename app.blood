@@ -1,0 +1,138 @@
+namespace blood_cli
+
+/// Node is a command and its place in the tree.
+priv struct Node<A> {
+    /// command is the definition.
+    command: Command<A>,
+    /// parent is the index of the command above; the root is its own parent.
+    parent: u64,
+    /// children are the indexes of the subcommands in the order they were added.
+    children: Vec<u64> = [],
+}
+
+/// App is a tree of commands with the settings they share.
+pub struct App<A> {
+    /// nodes holds the tree by index, with the root first.
+    priv nodes: Vec<Node<A>>,
+    /// open is the command that receives the next subcommand.
+    priv open: u64 = 0,
+    /// version turns on the version flag and is what it prints.
+    pub version: str = "",
+    /// authors are listed in the root help.
+    pub authors: Vec<str> = [],
+    /// copyright ends the root help.
+    pub copyright: str = "",
+    /// default_command names the top-level command to run when none is given.
+    pub default_command: str = "",
+    /// slice_separator splits one slice argument into items; empty text turns splitting off.
+    pub slice_separator: str = ",",
+    /// suggest adds the closest name to an unknown command or flag error.
+    pub suggest: bool = false,
+    /// completion lets shells ask the program for completions.
+    pub completion: bool = false,
+    /// hide_help removes the help command and the help flag.
+    pub hide_help: bool = false,
+    /// hide_help_command removes only the help command.
+    pub hide_help_command: bool = false,
+    /// hide_version removes the version flag and the VERSION section.
+    pub hide_version: bool = false,
+}
+
+/// new starts an app from its root command, whose name is the program's name.
+pub fn App.new<A>(move root: Command<A>) -> App<A> { App { nodes: [Node { command: move root, parent: 0 }] } }
+
+/// command adds a subcommand to the root, or to the enclosing group.
+pub fn App.command<A>(mut app: App<A>, move command: Command<A>) {
+    // Link the new node under the open command.
+    let id = app.nodes.len()
+    let parent = app.open
+    app.nodes.push(Node { command: move command, parent })
+    app.nodes[parent].children.push(id)
+}
+
+/// group adds a subcommand, then calls `body` to add the subcommand's own children.
+pub fn App.group<A>(mut app: App<A>, move command: Command<A>, body: (mut App<A>) -> ()) {
+    // Add the command and make it the parent of what the body adds.
+    let parent = app.open
+    let id = app.nodes.len()
+    app.command(move command)
+    app.open = id
+    body(mut app)
+
+    // Return to the enclosing command.
+    app.open = parent
+}
+
+/// find_child returns the direct subcommand of `parent` with this name.
+priv fn find_child<A>(app: App<A>, parent: u64, name: str) -> Option<u64> {
+    for child in app.nodes[parent].children {
+        if app.nodes[child].command.has_name(name) { return .Some(child) }
+    }
+    .None
+}
+
+/// command_path returns the command's name with those of its ancestors, such as "app users add".
+priv fn command_path<A>(app: App<A>, id: u64) -> str {
+    let path = app.nodes[id].command.name.clone()
+    let at = id
+    while at != 0 {
+        at = app.nodes[at].parent
+        path = "${app.nodes[at].command.name} ${path}"
+    }
+    path
+}
+
+/// help_command_names returns the names of the built-in help command that the subcommands leave free.
+priv fn help_command_names<A>(app: App<A>, id: u64) -> Vec<str> {
+    if app.hide_help || app.hide_help_command || app.nodes[id].children.is_empty() || find_child(app, id, "help").is_some() { return [] }
+    if find_child(app, id, "h").is_some() { ["help"] } else { ["help", "h"] }
+}
+
+/// command_flags returns the command's flags followed by the built-in ones.
+priv fn command_flags<A>(app: App<A>, id: u64) -> Vec<ParsedFlag> {
+    // Start from the flags the app defined.
+    let flags: Vec<ParsedFlag> = [ParsedFlag { flag: flag.clone() } for flag in app.nodes[id].command.flags]
+
+    // Add help everywhere and version at the root.
+    if !app.hide_help { add_builtin(mut flags, "help", "h", "show help", Role.Help) }
+    if id == 0 && !app.hide_version && !app.version.is_empty() { add_builtin(mut flags, "version", "v", "print the version", Role.Version) }
+    flags
+}
+
+/// add_builtin adds a built-in switch under whichever of its names the app left free.
+priv fn add_builtin(mut flags: Vec<ParsedFlag>, name: str, alias: str, usage: str, role: Role) {
+    // The app's own flag replaces the built-in one.
+    if flags.any({ parsed => parsed.flag.has_name(name) }) { return }
+    let aliases: Vec<str> = if flags.any({ parsed => parsed.flag.has_name(alias) }) { [] } else { [alias.clone()] }
+
+    // Hide the default, which is always false.
+    let flag = Flag { name: name.clone(), aliases, value: FlagValue.Bool(false), usage: usage.clone(), default_text: .Some("") }
+    flags.push(ParsedFlag { flag, role })
+}
+
+/// check_definition fails when two sibling commands or two flags of one command share a
+/// name, or when the default command does not exist.
+priv fn check_definition<A>(app: App<A>) fails { UsageError } {
+    // Look for repeated names under each command.
+    for node in app.nodes {
+        let commands: Set<str> = Set.new()
+        for child in node.children {
+            let command: view Command<A> = app.nodes[child].command
+            for name in move command.names() { claim_name(mut commands, name, "command", node.command.name)? }
+        }
+        let flags: Set<str> = Set.new()
+        for flag in node.command.flags {
+            for name in move flag.names() { claim_name(mut flags, name, "flag", node.command.name)? }
+        }
+    }
+
+    // The default command must be one of the root's subcommands.
+    if !app.default_command.is_empty() && find_child(app, 0, app.default_command).is_none() {
+        fail .Definition("default command [${app.default_command}] is not defined")
+    }
+}
+
+/// claim_name records a name and fails when it is already taken.
+priv fn claim_name(mut names: Set<str>, name: str, kind: str, owner: str) fails { UsageError } {
+    if !names.insert(name.clone()) { fail .Definition("command [${owner}] has a duplicate ${kind} name or alias: ${name}") }
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "greet"
+    entry: "greet.main"
+    deps: [Dep { name: "cli", source: .Path { path: "../.." } }]
+}

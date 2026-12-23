@@ -1,0 +1,90 @@
+namespace greet
+
+/// Action is everything the program can do.
+@derive(Copy)
+pub enum Action {
+    /// Greet prints a greeting.
+    Greet,
+    /// Add prints the sum of its numbers.
+    Add,
+    /// Fail exits with a chosen status.
+    Fail,
+    /// Bash prints the bash completion script.
+    Bash,
+    /// Fish prints the fish completion script.
+    Fish,
+}
+
+/// build describes the command line.
+pub fn build() -> blood_cli.App<Action> {
+    // Greet from the root command.
+    let app = blood_cli.App.new(blood_cli.Command {
+        name: "greet",
+        usage: "greet people from the command line",
+        action: .Some(Action.Greet),
+        flags: [
+            .{ name: "name", aliases: ["n"], value: .String("World"), usage: "greet `NAME`", env_vars: ["GREET_NAME"] },
+            .{ name: "times", aliases: ["t"], value: .Uint64(1), usage: "repeat the greeting" },
+            .{ name: "loud", aliases: ["l"], value: .Bool(false), usage: "greet in capitals", category: "output" },
+            .{ name: "excited", aliases: ["e"], value: .Bool(false), usage: "end with an exclamation mark", category: "output" },
+        ],
+    })
+    app.version = "0.1.0"
+    app.completion = true
+    app.suggest = true
+
+    // Add the subcommands.
+    app.command(.{
+        name: "add", aliases: ["sum"], usage: "add numbers", category: "math", action: .Some(.Add),
+        flags: [.{ name: "number", aliases: ["i"], value: .Int64Slice([]), usage: "a number to add", required: true }],
+    })
+    app.command(.{
+        name: "fail", usage: "exit with a status", action: .Some(.Fail),
+        flags: [.{ name: "code", value: .Uint64(1), usage: "the exit status" }],
+    })
+    app.group(.{ name: "completion", usage: "print a shell completion script", category: "shell" }) { completion =>
+        completion.command(.{ name: "bash", usage: "print the bash script", action: .Some(.Bash) })
+        completion.command(.{ name: "fish", usage: "print the fish script", action: .Some(.Fish) })
+    }
+    app
+}
+
+/// perform runs one action.
+priv fn perform(action: Action, context: blood_cli.Context) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    match action {
+        .Greet => {
+            let line = "Hello, ${context.string("name")}${if context.bool("excited") { "!" } else { "." }}\n"
+            if context.bool("loud") { line = std.text.upper(line) }
+            for i in 0..context.uint64("times") { write(line)? }
+        },
+        .Add => {
+            let sum: i64 = 0
+            for number in context.int64_slice("number") { sum += number }
+            write("${sum}\n")?
+        },
+        .Fail => {
+            let code = std.num.min(context.uint64("code"), 255).to_u8()
+            fail blood_cli.ExitError { code, message: "failed with status ${code}" }
+        },
+        .Bash => write(build().bash_completion())?,
+        .Fish => write(build().fish_completion())?,
+    }
+}
+
+/// write prints text and turns a broken output into an exit status.
+priv fn write(text: str) needs { std.sys.Stdio } fails { blood_cli.ExitError } {
+    try { std.sys.Stdio.write_out(text)? } catch {
+        std.sys.IoError { .. } => { fail blood_cli.ExitError { message: "cannot write to standard output" } },
+    }
+}
+
+/// main connects the process to the app and returns the exit status.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    // Parse the command line and run the action it selects.
+    let report = blood_cli.run(build(), std.os.args(), std.sys.Env.vars()) { action, context => try perform(action, context) }
+
+    // Write help, version, and errors.
+    if !report.stderr.is_empty() { std.sys.Stdio.eprintln(report.stderr.trim_end()) }
+    if (try write(report.stdout)) is .Err(error) { return error.code }
+    report.code
+}

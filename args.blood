@@ -1,0 +1,29 @@
+namespace blood_cli
+
+/// Args holds the positional arguments of one command.
+@derive(Eq)
+pub struct Args {
+    /// items contains the arguments in command-line order.
+    priv items: Vec<str> = [],
+}
+
+/// len returns the number of arguments.
+pub fn Args.len(args: Args) -> u64 { args.items.len() }
+
+/// is_empty reports whether no arguments were given.
+pub fn Args.is_empty(args: Args) -> bool { args.items.is_empty() }
+
+/// get_view returns the argument at `index`, or none past the end.
+pub fn Args.get_view(args: Args, index: u64) -> Option<view str> { args.items.get_view(index) }
+
+/// first returns the first argument, or none when there are no arguments.
+pub fn Args.first(args: Args) -> Option<view str> { args.items.get_view(0) }
+
+/// view_of returns every argument.
+pub fn Args.view_of(args: Args) -> [str] { args.items.view_of() }
+
+/// tail returns the arguments after the first.
+pub fn Args.tail(args: Args) -> [str] {
+    let from: u64 = if args.items.is_empty() { 0 } else { 1 }
+    args.items.view_of()[from..]
+}

@@ -1,0 +1,212 @@
+namespace blood_cli
+
+/// Step is the action type of the command tests.
+@derive(Copy, Show)
+priv enum Step {
+    /// Root is the root command's action.
+    Root,
+    /// Add is the action of "users add".
+    Add,
+    /// Raw is the action of the command that skips flag parsing.
+    Raw,
+    /// RootBefore runs ahead of every action.
+    RootBefore,
+    /// RootAfter runs behind every action.
+    RootAfter,
+    /// UsersBefore runs ahead of the user actions.
+    UsersBefore,
+    /// UsersAfter runs behind the user actions.
+    UsersAfter,
+}
+
+/// tree_app has a root action, a group with hooks, and a command that skips flag parsing.
+priv fn tree_app() -> App<Step> {
+    let app: App<Step> = App.new(Command {
+        name: "app", action: .Some(Step.Root), before: .Some(Step.RootBefore), after: .Some(Step.RootAfter),
+        flags: [.{ name: "verbose", aliases: ["V"], value: .Bool(false) }, .{ name: "level", value: .Int64(0) }],
+    })
+    app.version = "1.2.3"
+    app.group(.{
+        name: "users", aliases: ["u"], before: .Some(Step.UsersBefore), after: .Some(Step.UsersAfter),
+        flags: [.{ name: "level", value: .Int64(5) }],
+    }) { users =>
+        users.command(.{ name: "add", aliases: ["a"], action: .Some(Step.Add), flags: [.{ name: "role", value: .String(""), required: true }] })
+        users.group(.{ name: "deep" }) { deep => deep.command(.{ name: "leaf", action: .Some(Step.Add) }) }
+    }
+    app.command(.{ name: "raw", action: .Some(Step.Raw), skip_flag_parsing: true })
+    app
+}
+
+/// trace runs a command line and returns each step with its arguments, then the exit code.
+/// The step named by `broken` fails with status 7.
+priv fn trace(app: App<Step>, args: [str], broken: str) -> str {
+    let steps: Vec<str> = []
+    let report = run(app, args, []) { step, context =>
+        let name = std.text.show(step)
+        steps.push("${name}(${joined(context.args())})")
+        if name.ends_with(broken) { .Err(ExitError { code: 7, message: "${name} failed" }) } else { .Ok(()) }
+    }
+    "${std.text.join(steps, " ")} -> ${report.code} ${report.stderr.replace("\n", ";")}"
+}
+
+/// usage_failure returns the status and first line for a command line that must not run.
+priv fn usage_failure(app: App<Step>, args: [str]) -> str {
+    let report = run(app, args, []) { _, _ => .Ok(()) }
+    let end = report.stderr.find("\n") ?? 0
+    "${report.code} ${report.stderr[..end]}"
+}
+
+/// output returns what a command line prints when nothing should run.
+priv fn output(app: App<Step>, args: [str]) -> str {
+    let report = run(app, args, []) { step, _ => .Err(ExitError { message: std.text.show(step) }) }
+    "${report.stderr}${report.stdout}"
+}
+
+/// expect_text compares two texts and shows both when they differ.
+priv fn expect_text(got: str, want: str) needs { std.r#test.Asserts } { std.r#test.assert_eq_str("text", got, want) }
+
+test "hooks wrap the action from the root down and back" {
+    expect_text(
+        trace(tree_app(), ["users", "add", "--role", "x", "bob"], "none"),
+        "Step.RootBefore(bob) Step.UsersBefore(bob) Step.Add(bob) Step.UsersAfter(bob) Step.RootAfter(bob) -> 0 ",
+    )
+}
+
+test "aliases select commands and the root runs with its own arguments" {
+    assert trace(tree_app(), ["u", "a", "--role=x"], "none").contains("Step.Add()")
+    expect_text(trace(tree_app(), ["other", "-V"], "none"), "Step.RootBefore(other|-V) Step.Root(other|-V) Step.RootAfter(other|-V) -> 0 ")
+}
+
+test "a failed action still runs every after hook" {
+    expect_text(
+        trace(tree_app(), ["users", "add", "--role", "x"], "Add"),
+        "Step.RootBefore() Step.UsersBefore() Step.Add() Step.UsersAfter() Step.RootAfter() -> 7 Step.Add failed;",
+    )
+}
+
+test "a failed before hook skips the action and unwinds what was reached" {
+    expect_text(trace(tree_app(), ["users", "add", "--role", "x"], "RootBefore"), "Step.RootBefore() Step.RootAfter() -> 7 Step.RootBefore failed;")
+    expect_text(
+        trace(tree_app(), ["users", "add", "--role", "x"], "UsersBefore"),
+        "Step.RootBefore() Step.UsersBefore() Step.UsersAfter() Step.RootAfter() -> 7 Step.UsersBefore failed;",
+    )
+}
+
+test "every failure is reported and the first sets the status" {
+    let app: App<Step> = App.new(Command { name: "app", action: .Some(Step.Root), after: .Some(Step.RootAfter) })
+    let report = run(app, [], []) { step, _ =>
+        if step is .Root { .Err(ExitError { code: 4, message: "first" }) } else { .Err(ExitError { code: 5, message: "second" }) }
+    }
+    assert report == Report { stderr: "first\nsecond\n", code: 4 }
+}
+
+test "an exit error without a message prints nothing" {
+    let app: App<Step> = App.new(Command { name: "app", action: .Some(Step.Root) })
+    assert run(app, [], []) { _, _ => .Err(ExitError { code: 9 }) } == Report { code: 9 }
+}
+
+test "each hook reads flags from its own command up" {
+    let levels: Vec<i64> = []
+    let report = run(tree_app(), ["--level", "1", "users", "add", "--role=x", "--level=2"], []) { _, context =>
+        levels.push(context.int64("level"))
+        .Ok(())
+    }
+    assert report.code == 0
+    assert levels == [1, 2, 2, 2, 1]
+}
+
+test "a subcommand accepts the flags of the commands above it" {
+    let seen = false
+    let report = run(tree_app(), ["users", "add", "--role", "x", "-V", "bob"], []) { step, context =>
+        if step is .RootBefore { seen = context.bool("verbose") }
+        .Ok(())
+    }
+    assert report.code == 0 && seen
+}
+
+test "skipped flag parsing passes everything through" {
+    assert trace(tree_app(), ["raw", "-x", "--help", "--", "y"], "none").contains("Step.Raw(-x|--help|--|y)")
+}
+
+test "the default command runs without arguments or with one of its subcommands" {
+    let app = tree_app()
+    app.default_command = "raw"
+    assert trace(app, [], "none").contains("Step.Raw()")
+    app.default_command = "users"
+    assert trace(app, ["add", "--role=x", "bob"], "none").contains("Step.Add(bob)")
+    assert trace(app, ["other"], "none").contains("Step.Root(other)")
+}
+
+test "usage errors have their own statuses" {
+    expect_text(usage_failure(tree_app(), ["--bad"]), "2 Incorrect Usage: flag provided but not defined: --bad")
+    expect_text(usage_failure(tree_app(), ["users", "add"]), "2 Incorrect Usage: Required flag \"role\" not set")
+    expect_text(usage_failure(tree_app(), ["users", "nope"]), "3 No help topic for 'nope'")
+    expect_text(usage_failure(tree_app(), ["help", "users", "nope"]), "3 No help topic for 'nope'")
+}
+
+test "a usage error shows the help of the command that raised it" {
+    let report = run(tree_app(), ["users", "add"], []) { _, _ => .Ok(()) }
+    assert report.stdout.is_empty()
+    assert report.stderr.contains("app users add [command options]")
+}
+
+test "required flags on every level are listed together" {
+    let required: Vec<Flag> = [.{ name: "one", value: .String(""), required: true }, .{ name: "two", value: .Int64(0), required: true, env_vars: ["TWO"] }]
+    let app: App<Step> = App.new(Command { name: "app", flags: required })
+    app.command(.{ name: "go", action: .Some(Step.Root), flags: [.{ name: "three", value: .Bool(false), required: true }] })
+    expect_text(usage_failure(app, ["go"]), "2 Incorrect Usage: Required flags \"one, two, three\" not set")
+    assert run(app, ["--one", "", "go", "--three"], [("TWO", "2")]) { _, _ => .Ok(()) }.code == 0
+}
+
+test "suggestions name the closest command or flag" {
+    let app = tree_app()
+    app.suggest = true
+    expect_text(usage_failure(app, ["users", "ad"]), "3 No help topic for 'ad'. Did you mean \"add\"?")
+    expect_text(usage_failure(app, ["--verbos"]), "2 Incorrect Usage: flag provided but not defined: --verbos. Did you mean \"--verbose\"?")
+    expect_text(usage_failure(app, ["users", "zzzzz"]), "3 No help topic for 'zzzzz'")
+}
+
+test "duplicate names and a missing default command are definition errors" {
+    let commands = tree_app()
+    commands.command(.{ name: "x", aliases: ["u"] })
+    expect_text(usage_failure(commands, []), "1 command [app] has a duplicate command name or alias: u")
+    let flag: Flag = .{ name: "f", aliases: ["f"], value: .Bool(false) }
+    expect_text(usage_failure(App.new(Command { name: "app", flags: [flag] }), []), "1 command [app] has a duplicate flag name or alias: f")
+    let app = tree_app()
+    app.default_command = "gone"
+    expect_text(usage_failure(app, []), "1 default command [gone] is not defined")
+}
+
+test "version prints from the root and from a subcommand" {
+    assert output(tree_app(), ["--version"]) == "app version 1.2.3\n"
+    assert output(tree_app(), ["users", "-v"]) == "app version 1.2.3\n"
+    let app = tree_app()
+    app.hide_version = true
+    assert output(app, ["-v"]).contains("not defined: -v")
+}
+
+test "help answers the flag, the command, and a command without an action" {
+    let app = tree_app()
+    let users = app.help(["users"]) ?? ""
+    assert !users.is_empty()
+    let requests: Vec<Vec<str>> = [["users"], ["users", "--help"], ["users", "-h"], ["users", "help"], ["users", "h"], ["help", "users"], ["help", "u"]]
+    for args in requests {
+        expect_text(output(app, args), users)
+    }
+    let add = app.help(["users", "add"]) ?? ""
+    requests = [["users", "add", "--help"], ["users", "add", "x", "-h"], ["help", "users", "add"], ["users", "help", "add"]]
+    for args in requests {
+        expect_text(output(app, args), add)
+    }
+    assert app.help(["nope"]) is .None
+}
+
+test "the app's own names replace the built-in ones" {
+    let app: App<Step> = App.new(Command { name: "app", action: .Some(Step.Root), flags: [.{ name: "host", aliases: ["h"], value: .String("") }] })
+    assert output(app, ["-h", "x"]) == "Step.Root\n"
+    assert output(app, ["--help"]).starts_with("NAME:")
+    app.command(.{ name: "help", action: .Some(Step.Add) })
+    assert output(app, ["help"]) == "Step.Add\n"
+    app.hide_help = true
+    assert output(app, ["--help"]).contains("not defined: --help")
+}
