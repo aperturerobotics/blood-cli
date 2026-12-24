@@ -1,6 +1,7 @@
 # blood-cli
 
-A command-line application library for [Blood](https://github.com/anomalyco/blood) 0.0.19 and later:
+A command-line application library for [Blood](https://github.com/anomalyco/blood) 0.0.19 and
+later, and for [our fork](https://github.com/s4wave/blood) from `6b300cba`:
 nested commands, typed flags, generated help, and shell completion.
 
 - Commands with aliases, categories, default commands, and before and after hooks
